@@ -6,7 +6,7 @@ use crate::messages::layout::utility_types::math_expression::{MathExpressionToke
 use crate::messages::layout::utility_types::tooltip_markdown::{escape_markdown, markdown_code_span};
 use crate::messages::layout::utility_types::widget_prelude::*;
 use crate::messages::portfolio::document::data_panel::node_reference_button;
-use crate::messages::portfolio::document::node_graph::document_node_definitions::resolve_document_node_type;
+use crate::messages::portfolio::document::node_graph::document_node_definitions::{DefinitionIdentifier, resolve_document_node_type};
 use crate::messages::portfolio::document::utility_types::document_metadata::LayerNodeIdentifier;
 use crate::messages::portfolio::document::utility_types::network_interface::{FlowType, InputConnector, LAYER_SECONDARY_INPUT_INDEX, NodeNetworkInterface, OutputConnector};
 use crate::messages::portfolio::fonts::utility_types::FontCatalogStyle;
@@ -3430,6 +3430,65 @@ pub(crate) fn rectangle_inspector(node_id: NodeId, context: &mut NodeInspectorCo
 	]
 }
 
+/// A Boolean or Combine Paths result can inherit paint without owning a Fill node.
+/// Only offer the override on the result's own chain, never in the operand stack.
+fn combined_fill_target(layer_id: NodeId, chain: &[NodeId], network: &NodeNetworkInterface) -> Option<LayerNodeIdentifier> {
+	let mut combined = false;
+	for id in chain {
+		if !network.is_visible(id, &[]) {
+			continue;
+		}
+		let Some(DefinitionIdentifier::ProtoNode(reference)) = network.reference(id, &[]) else { continue };
+		if reference == graphene_std::vector_nodes::fill::IDENTIFIER {
+			return None;
+		}
+		if reference == graphene_std::path_bool_nodes::boolean_operation::IDENTIFIER || reference == graphene_std::vector_nodes::combine_paths::IDENTIFIER {
+			combined = true;
+		}
+	}
+	if !combined || !network.layer_hosts_paint_nodes(&layer_id, &[]) {
+		return None;
+	}
+	Some(LayerNodeIdentifier::new(layer_id, network))
+}
+
+fn add_result_fill(layer: LayerNodeIdentifier, color: Color) -> Message {
+	Message::Batched {
+		messages: Box::new([
+			DocumentMessage::StartTransaction.into(),
+			GraphOperationMessage::FillColorSet { layer, color: Some(color) }.into(),
+			DocumentMessage::EndTransaction.into(),
+			InspectorMessage::Refresh.into(),
+		]),
+	}
+}
+
+fn combined_fill_row(layer: LayerNodeIdentifier, network: &NodeNetworkInterface) -> LayoutGroup {
+	// Use the rendered paint, since subtraction can inherit from a different operand than union.
+	let paint = network
+		.document_metadata()
+		.layer_appearance_attributes
+		.get(&layer)
+		.and_then(|appearance| appearance.first_paint_of(graphene_std::Cover::Fill));
+	let color = match paint {
+		Some(Graphic::Color(item)) => Some(*item.element()),
+		Some(Graphic::ColorList(list)) => list.element(0).copied(),
+		_ => None,
+	};
+	let tooltip = if color.is_some() {
+		"Edit the fill of the combined result without changing its child layers."
+	} else {
+		"Add a black fill to the combined result. Child layers keep their own paint."
+	};
+	LayoutGroup::row(vec![
+		TextButton::new("Add Fill")
+			.tooltip_description(tooltip)
+			.disabled(network.is_locked(&layer.to_node(), &[]))
+			.on_update(move |_: &TextButton| add_result_fill(layer, color.unwrap_or(Color::BLACK)))
+			.widget_instance(),
+	])
+}
+
 pub(crate) fn generate_node_inspector(node_id: NodeId, context: &mut NodeInspectorContext) -> LayoutGroup {
 	let mut layout = Vec::new();
 
@@ -3545,6 +3604,14 @@ pub(crate) fn generate_node_inspector(node_id: NodeId, context: &mut NodeInspect
 			data_type: input_type.displayed_type(),
 			is_list: input_type.is_list(),
 		});
+
+		if network_path.is_empty()
+			&& input_index == LAYER_SECONDARY_INPUT_INDEX
+			&& context.network_interface.is_layer(&node_id, network_path)
+			&& let Some(layer) = combined_fill_target(node_id, &chain, context.network_interface)
+		{
+			layout.push(combined_fill_row(layer, context.network_interface));
+		}
 
 		for chain_node_id in chain {
 			let mut chain_section = generate_node_inspector(chain_node_id, context);
@@ -4276,6 +4343,50 @@ pub mod choice {
 mod tests {
 	use super::*;
 	use graph_craft::{item, list};
+	#[tokio::test]
+	async fn combined_fill_is_owned_by_the_result_and_undoable() {
+		use crate::messages::portfolio::document::utility_types::misc::GroupFolderType;
+		use crate::test_utils::test_prelude::*;
+		use graph_modification_utils::get_fill_color;
+		for op in [
+			BooleanOperation::Union,
+			BooleanOperation::SubtractFront,
+			BooleanOperation::SubtractBack,
+			BooleanOperation::Intersect,
+			BooleanOperation::Difference,
+		] {
+			let mut editor = EditorTestUtils::create();
+			editor.new_document().await;
+			editor.drag_tool(ToolType::Rectangle, 0., 0., 100., 100., ModifierKeys::empty()).await;
+			editor.drag_tool(ToolType::Ellipse, 50., 50., 150., 150., ModifierKeys::empty()).await;
+			editor.handle_message(DocumentMessage::SelectAllLayers).await;
+			editor
+				.handle_message(DocumentMessage::GroupSelectedLayers {
+					group_folder_type: GroupFolderType::BooleanOperation(op),
+				})
+				.await;
+			let document = editor.active_document();
+			let layer = document.metadata().all_layers().find(|l| l.has_children(document.metadata())).unwrap();
+			let children: Vec<_> = layer.children(document.metadata()).collect();
+			assert_eq!(children.len(), 2);
+			let child_colors = |network: &NodeNetworkInterface| children.iter().map(|&child| get_fill_color(child, network)).collect::<Vec<_>>();
+			let colors = child_colors(&document.network_interface);
+			let target = |network: &NodeNetworkInterface| {
+				let (chain, _) = input_chain(layer.to_node(), LAYER_SECONDARY_INPUT_INDEX, network, &[]).unwrap();
+				combined_fill_target(layer.to_node(), &chain, network)
+			};
+			assert_eq!(target(&document.network_interface), Some(layer));
+			editor.handle_message(add_result_fill(layer, Color::GREEN)).await;
+			let network = &editor.active_document().network_interface;
+			assert_eq!(get_fill_color(layer, network), Some(Color::GREEN));
+			assert_eq!(child_colors(network), colors);
+			assert_eq!(target(network), None);
+			editor.handle_message(DocumentMessage::Undo).await;
+			assert_eq!(target(&editor.active_document().network_interface), Some(layer));
+			editor.handle_message(DocumentMessage::Redo).await;
+			assert_eq!(get_fill_color(layer, &editor.active_document().network_interface), Some(Color::GREEN));
+		}
+	}
 
 	#[test]
 	fn wire_element_reads_every_spelling_down_to_the_element() {
