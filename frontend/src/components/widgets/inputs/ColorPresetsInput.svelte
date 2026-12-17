@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { createEventDispatcher } from "svelte";
+	import { createEventDispatcher, onDestroy } from "svelte";
 	import LayoutRow from "/src/components/layout/LayoutRow.svelte";
 	import IconButton from "/src/components/widgets/buttons/IconButton.svelte";
 	import Separator from "/src/components/widgets/labels/Separator.svelte";
@@ -30,8 +30,12 @@
 	const dispatch = createEventDispatcher<{
 		preset: SRGBA8 | "None";
 		eyedropperColorCode: string;
+		setSampleMode: SampleMode;
+		sampleCanvas: { position: [number, number] };
 	}>();
 
+	type SampleMode = "Composite" | "Top" | "Opaque";
+	export let sampleMode: SampleMode = "Composite";
 	export let disabled = false;
 	export let showNoneOption = false;
 
@@ -40,7 +44,58 @@
 		dispatch("preset", preset === "None" ? "None" : createSRgba8(...PURE_COLORS[preset], 255));
 	}
 
-	// TODO: Replace this temporary usage of the browser eyedropper API, that only works in Chromium-based browsers, with the custom color sampler system used by the Eyedropper tool
+	$: top = sampleMode !== "Composite";
+	$: opaque = sampleMode === "Opaque";
+	let capture: AbortController | undefined;
+
+	function endSample() {
+		if (!capture) return;
+		capture.abort();
+		capture = undefined;
+		document.body.classList.remove("sampling-canvas");
+	}
+	onDestroy(endSample);
+
+	function sampleCanvas() {
+		const viewport = document.querySelector("[data-viewport-container]");
+		if (!viewport || disabled || capture) return;
+		// Keep the popover mounted so its callbacks and desktop input routing stay active.
+		capture = new AbortController();
+		const options = { capture: true, signal: capture.signal };
+		document.body.classList.add("sampling-canvas");
+		function consume(event: Event) {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+		}
+		window.addEventListener("blur", endSample, { signal: capture.signal });
+		// FloatingMenu normally closes on pointer movement away from the popover.
+		window.addEventListener("pointermove", consume, options);
+		window.addEventListener("wheel", consume, { ...options, passive: false });
+		window.addEventListener("pointercancel", endSample, options);
+		window.addEventListener("contextmenu", consume, options);
+		window.addEventListener(
+			"keydown",
+			(event) => {
+				consume(event);
+				if (event.key === "Escape") endSample();
+			},
+			options,
+		);
+		window.addEventListener("pointerdown", consume, options);
+		window.addEventListener(
+			"pointerup",
+			(event) => {
+				consume(event);
+				endSample();
+				const { left, top: yOrigin, width, height } = viewport.getBoundingClientRect();
+				const x = event.clientX - left;
+				const y = event.clientY - yOrigin;
+				if (event.button === 0 && x >= 0 && y >= 0 && x < width && y < height) dispatch("sampleCanvas", { position: [x, y] });
+			},
+			options,
+		);
+	}
+
 	function eyedropperSupported(): boolean {
 		// TODO: Implement support in the desktop app for OS-level color picking
 		if (import.meta.env.MODE === "native") return false;
@@ -60,34 +115,82 @@
 	}
 </script>
 
-<LayoutRow class="color-presets-input" classes={{ disabled }}>
-	{#if showNoneOption}
-		<button class="preset-color none" {disabled} on:click={() => pickPreset("None")} data-tooltip-label="Set to No Color" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
+<div class="preset-stack">
+	<div class="canvas-sampler">
+		<IconButton icon="Eyedropper" size={24} {disabled} action={sampleCanvas} tooltipLabel="Pick from canvas" tooltipDescription="Click the canvas to sample. Press Escape to cancel." />
+		<div class="sample-options">
+			<label data-tooltip-label="Use the top object's solid paint with its opacity">
+				<input type="checkbox" {disabled} checked={top} on:change={(event) => dispatch("setSampleMode", event.currentTarget.checked ? "Top" : "Composite")} />
+				Grab top object
+			</label>
+			<label data-tooltip-label="Use the top object's original color at full opacity">
+				<input type="checkbox" {disabled} checked={opaque} on:change={(event) => dispatch("setSampleMode", event.currentTarget.checked ? "Opaque" : "Top")} />
+				Ignore transparency
+			</label>
+		</div>
+	</div>
+	<LayoutRow class="color-presets-input" classes={{ disabled }}>
+		{#if showNoneOption}
+			<button class="preset-color none" {disabled} on:click={() => pickPreset("None")} data-tooltip-label="Set to No Color" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
+			></button>
+			<Separator style="Related" />
+		{/if}
+		<button class="preset-color black" {disabled} on:click={() => pickPreset("Black")} data-tooltip-label="Set to Black" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
 		></button>
 		<Separator style="Related" />
-	{/if}
-	<button class="preset-color black" {disabled} on:click={() => pickPreset("Black")} data-tooltip-label="Set to Black" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}></button>
-	<Separator style="Related" />
-	<button class="preset-color white" {disabled} on:click={() => pickPreset("White")} data-tooltip-label="Set to White" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}></button>
-	<Separator style="Related" />
-	<button class="preset-color pure" {disabled}>
-		{#each PURE_COLORS_GRAYABLE as [preset, color, gray]}
-			<div
-				on:click={() => pickPreset(preset)}
-				style:--pure-color={color}
-				style:--pure-color-gray={gray}
-				data-tooltip-label={`Set to ${preset}`}
-				data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
-			></div>
-		{/each}
-	</button>
-	{#if eyedropperSupported()}
+		<button class="preset-color white" {disabled} on:click={() => pickPreset("White")} data-tooltip-label="Set to White" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
+		></button>
 		<Separator style="Related" />
-		<IconButton icon="Eyedropper" size={24} {disabled} action={activateEyedropperSample} tooltipLabel="Eyedropper" tooltipDescription="Sample a pixel color from the document." />
-	{/if}
-</LayoutRow>
+		<button class="preset-color pure" {disabled}>
+			{#each PURE_COLORS_GRAYABLE as [preset, color, gray]}
+				<div
+					on:click={() => pickPreset(preset)}
+					style:--pure-color={color}
+					style:--pure-color-gray={gray}
+					data-tooltip-label={`Set to ${preset}`}
+					data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
+				></div>
+			{/each}
+		</button>
+		{#if eyedropperSupported()}
+			<Separator style="Related" />
+			<IconButton icon="Eyedropper" size={24} {disabled} action={activateEyedropperSample} tooltipLabel="Pick from screen" tooltipDescription="Use the browser’s screen eyedropper." />
+		{/if}
+	</LayoutRow>
+</div>
 
 <style lang="scss">
+	:global(body.sampling-canvas .floating-menu.color-picker) {
+		opacity: 0;
+		pointer-events: none;
+	}
+	:global(body.sampling-canvas *) {
+		cursor: crosshair !important;
+	}
+	.preset-stack {
+		width: 100%;
+	}
+	.canvas-sampler {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 4px 0 8px;
+	}
+	.sample-options label {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		line-height: 20px;
+		white-space: nowrap;
+		font-size: 12px;
+		input {
+			appearance: auto;
+			margin: 0;
+			width: 13px;
+			height: 13px;
+		}
+	}
+
 	.color-presets-input {
 		flex: 0 0 auto;
 		width: 100%;

@@ -165,6 +165,8 @@
 				$$events: {
 					// The widget dispatches `"None"` or a bare `SRGBA8`, wrap the color in `{ Solid: ... }` so the payload matches the Rust `FillChoice` shape the `Preset` variant expects
 					preset: (e: CustomEvent) => widgetValueCommitAndUpdate(index, { Preset: e.detail === "None" ? "None" : { Solid: e.detail } }, true),
+					setSampleMode: (e: CustomEvent) => widgetValueUpdate(index, { SetSampleMode: e.detail }, false),
+					sampleCanvas: (e: CustomEvent) => widgetValueCommitAndUpdate(index, { SampleCanvas: e.detail }, true),
 					eyedropperColorCode: (e: CustomEvent) => widgetValueCommitAndUpdate(index, { EyedropperColorCode: e.detail }, true),
 				},
 			}),

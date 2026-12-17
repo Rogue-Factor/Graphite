@@ -115,7 +115,7 @@ pub struct CompilationResponse {
 pub enum NodeGraphUpdate {
 	ExecutionResponse(Box<ExecutionResponse>),
 	CompilationResponse(CompilationResponse),
-	EyedropperPreview(Raster<CPU>),
+	EyedropperPreview(u64, Raster<CPU>),
 	Thumbnails {
 		responses: VecDeque<FrontendMessage>,
 		document_id: DocumentId,
@@ -134,6 +134,7 @@ pub struct NodeGraphExecutor {
 
 	receiver: Receiver<NodeGraphUpdate>,
 	current_execution_id: u64,
+	picker_sample: Option<(u64, DocumentId, u64)>,
 	futures: VecDeque<(u64, ExecutionContext)>,
 	pending: Option<(u64, ExecutionContext)>,
 
@@ -204,6 +205,7 @@ impl NodeGraphExecutor {
 			futures: Default::default(),
 			pending: None,
 			current_execution_id: 0,
+			picker_sample: None,
 			current_export_id: 0,
 			exports: HashMap::new(),
 			node_graph_hash: 0,
@@ -432,6 +434,7 @@ impl NodeGraphExecutor {
 		viewport_resolution: UVec2,
 		viewport_scale: f64,
 		time: TimingInformation,
+		picker_request: Option<u64>,
 	) -> Result<Message, String> {
 		let viewport = Footprint {
 			transform,
@@ -458,6 +461,7 @@ impl NodeGraphExecutor {
 
 		// Execute the node graph
 		let execution_id = self.queue_execution(render_config, None);
+		self.picker_sample = picker_request.map(|request| (execution_id, document_id, request));
 
 		self.futures.push_back((
 			execution_id,
@@ -759,8 +763,23 @@ impl NodeGraphExecutor {
 						responses.add(FrontendMessage::UpdateRenderStatus { status: RenderStatus::Error });
 					}
 				}
-				NodeGraphUpdate::EyedropperPreview(raster) => {
+				NodeGraphUpdate::EyedropperPreview(id, raster) => {
 					let (data, width, height) = raster.to_flat_u8();
+					if let Some((execution, source, request)) = self.picker_sample
+						&& execution == id
+					{
+						self.picker_sample = None;
+						let center = ((height / 2 * width + width / 2) * 4) as usize;
+						if source == document_id
+							&& let Some(&[r, g, b, a]) = data.get(center..center + 4)
+						{
+							responses.add(ColorPickerMessage::CanvasSampled {
+								request,
+								color: SRGBA8::new(r, g, b, a).into(),
+							});
+						}
+						continue;
+					}
 					responses.add(EyedropperToolMessage::PreviewImage { data, width, height });
 				}
 				NodeGraphUpdate::Observations(mut observations) => {

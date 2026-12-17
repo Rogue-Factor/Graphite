@@ -1109,27 +1109,40 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 					Ok(message) => responses.add_front(message),
 				}
 			}
-			PortfolioMessage::SubmitEyedropperPreviewRender => {
+			PortfolioMessage::SubmitEyedropperPreviewRender | PortfolioMessage::SampleCanvas { .. } => {
 				use crate::consts::EYEDROPPER_PREVIEW_AREA_RESOLUTION;
 
 				let Some(document_id) = self.active_document_id else { return };
 				let Some(document) = self.documents.get_mut(&document_id) else { return };
 
+				let (position, picker_request) = match message {
+					PortfolioMessage::SampleCanvas { request, position, top, opaque } => {
+						let position = glam::DVec2::from(position);
+						if top || opaque {
+							if let Some(color) = sample_top_paint(document, position, opaque) {
+								responses.add(ColorPickerMessage::CanvasSampled { request, color });
+							}
+							return;
+						}
+						(position, Some(request))
+					}
+					_ => (ipp.mouse.position, None),
+				};
 				let resolution = glam::UVec2::splat(EYEDROPPER_PREVIEW_AREA_RESOLUTION);
 				let scale = viewport.scale();
 
 				// The render's pixels are physical, so its half width in logical pixels shrinks with the scale
-				let preview_offset_in_viewport = ipp.mouse.position - glam::DVec2::splat(EYEDROPPER_PREVIEW_AREA_RESOLUTION as f64 / 2. / scale);
+				let preview_offset_in_viewport = position - glam::DVec2::splat(EYEDROPPER_PREVIEW_AREA_RESOLUTION as f64 / 2. / scale);
 				let preview_offset_in_viewport = DAffine2::from_translation(preview_offset_in_viewport);
 
 				let document_to_viewport = document.metadata().document_to_viewport;
 
 				let preview_transform = preview_offset_in_viewport.inverse() * document_to_viewport;
-				let pointer_position = document_to_viewport.inverse().transform_point2(ipp.mouse.position);
+				let pointer_position = document_to_viewport.inverse().transform_point2(position);
 
 				let result = self
 					.executor
-					.submit_eyedropper_preview(document, document_id, preview_transform, pointer_position, resolution, scale, timing_information);
+					.submit_eyedropper_preview(document, document_id, preview_transform, pointer_position, resolution, scale, timing_information, picker_request);
 
 				match result {
 					Err(description) => {
@@ -1593,5 +1606,58 @@ mod tests {
 		store.remove(document_key(DocumentId(7))).await.unwrap();
 		editor.handle_message(PortfolioMessage::GarbageCollectResources).await;
 		assert!(!resources.contains(&unused));
+	}
+}
+
+/// Read the source paint before compositing, including the result of a Boolean operation.
+fn sample_top_paint(document: &DocumentMessageHandler, position: glam::DVec2, opaque: bool) -> Option<graphene_std::Color> {
+	use crate::messages::tool::common_functionality::graph_modification_utils::{get_fill, get_fill_color, get_opacity, get_stroke_color, paint_target_layer};
+	use graphene_std::{Cover, Graphic};
+
+	let network = &document.network_interface;
+	let point = document.metadata().document_to_viewport.inverse().transform_point2(position);
+	let layer = paint_target_layer(document.click_based_on_position(point)?, network);
+	let appearance = document.metadata().layer_appearance_attributes.get(&layer);
+	let paint = appearance.and_then(|a| a.first_paint_of(Cover::Fill).or_else(|| a.first_paint_of(Cover::Stroke)));
+	let color = match paint {
+		Some(Graphic::Color(item)) => *item.element(),
+		Some(Graphic::ColorList(list)) if list.len() == 1 => *list.element(0)?,
+		Some(_) => return None,
+		None => get_fill_color(layer, network).or_else(|| get_stroke_color(layer, network).flatten())?,
+	};
+	if opaque {
+		return Some(color.with_alpha(1.));
+	}
+	let opacity = layer
+		.ancestors(document.metadata())
+		.take_while(|id| *id != LayerNodeIdentifier::ROOT_PARENT)
+		.fold(color.a(), |alpha, id| {
+			alpha * (get_opacity(id, network).unwrap_or(100.) * get_fill(id, network).unwrap_or(100.) / 10000.) as f32
+		});
+	Some(color.with_alpha(opacity))
+}
+
+#[cfg(test)]
+mod picker_tests {
+	use super::sample_top_paint;
+	use crate::test_utils::test_prelude::*;
+	use graphene_std::color::SRGBA8;
+
+	#[tokio::test]
+	async fn picker_overlap() {
+		let mut editor = EditorTestUtils::create();
+		editor.new_document().await;
+		let blue = SRGBA8::new(44, 141, 192, 102);
+		for (x, y, color) in [(0., 110., SRGBA8::new(55, 196, 92, 255)), (180., 0., SRGBA8::new(216, 28, 28, 102)), (60., 250., blue)] {
+			editor.draw_rect(x, y, x + 420., y + 400.).await;
+			editor.select_primary_color(color.into()).await;
+			editor.click_tool(ToolType::Fill, MouseKeys::LEFT, DVec2::new(x + 100., y + 80.), ModifierKeys::empty()).await;
+		}
+		editor.select_tool(ToolType::Select).await;
+		let document = editor.active_document();
+		let overlap = DVec2::new(300., 320.);
+		assert_eq!(sample_top_paint(document, overlap, false).map(SRGBA8::from), Some(blue));
+		assert_eq!(sample_top_paint(document, overlap, true).map(SRGBA8::from), Some(SRGBA8::new(44, 141, 192, 255)));
+		assert_eq!(sample_top_paint(document, DVec2::splat(900.), true), None);
 	}
 }

@@ -500,6 +500,7 @@ impl NodeRuntime {
 	}
 
 	async fn run_eyedropper(&mut self, mut request: ExecutionRequest) {
+		let id = request.execution_id;
 		// Eyedropper should use the same time and pointer to not invalidate the cache
 		if let Some(viewport) = &self.pending {
 			request.render_config.time = viewport.render_config.time;
@@ -514,7 +515,7 @@ impl NodeRuntime {
 			}) = result.render_output()
 		{
 			let raster = self.read_back(texture.clone()).await;
-			self.sender.send(NodeGraphUpdate::EyedropperPreview(raster)).expect("Failed to send response");
+			self.sender.send(NodeGraphUpdate::EyedropperPreview(id, raster)).expect("Failed to send response");
 		}
 	}
 

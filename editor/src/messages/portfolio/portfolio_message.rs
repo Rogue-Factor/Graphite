@@ -172,6 +172,12 @@ pub enum PortfolioMessage {
 		ignore_hash: bool,
 	},
 	SubmitEyedropperPreviewRender,
+	SampleCanvas {
+		request: u64,
+		position: [f64; 2],
+		top: bool,
+		opaque: bool,
+	},
 	SubmitThumbnailsInView,
 	SubmitClipboardSvg {
 		id: u64,

@@ -5,6 +5,7 @@ use crate::messages::dialog::DialogMessageContext;
 use crate::messages::layout::layout_message_handler::LayoutMessageContext;
 use crate::messages::layout::utility_types::menu_sections::MenuAvailability;
 use crate::messages::portfolio::utility_types::PanelType;
+use crate::messages::color_picker::color_picker_message_handler::ColorPickerMessageContext;
 use crate::messages::preferences::preferences_message_handler::PreferencesMessageContext;
 use crate::messages::prelude::*;
 use crate::node_graph_executor::NodeGraphExecutor;
@@ -223,7 +224,10 @@ impl Dispatcher {
 					};
 					self.message_handlers.clipboard_message_handler.process_message(message, &mut queue, context);
 				}
-				Message::ColorPicker(message) => self.message_handlers.color_picker_message_handler.process_message(message, &mut queue, ()),
+				Message::ColorPicker(message) => {
+					let sample_mode = self.message_handlers.preferences_message_handler.sample_mode;
+					self.message_handlers.color_picker_message_handler.process_message(message, &mut queue, ColorPickerMessageContext { sample_mode });
+				}
 				Message::ContextMenu(message) => {
 					let context = ContextMenuMessageContext {
 						portfolio: &mut self.message_handlers.portfolio_message_handler,

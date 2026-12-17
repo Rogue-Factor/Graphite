@@ -26,3 +26,13 @@ impl SelectionMode {
 		}
 	}
 }
+
+/// Canvas eyedropper setting shared by every color picker.
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SampleMode {
+	#[default]
+	Composite,
+	Top,
+	Opaque,
+}

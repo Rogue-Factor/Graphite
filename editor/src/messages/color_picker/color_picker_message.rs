@@ -1,3 +1,4 @@
+use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::layout::utility_types::widgets::input_widgets::{SliderInputUpdate, VisualColorPickersInputUpdate};
 use crate::messages::prelude::*;
 use graphene_std::vector::style::{FillChoice, GradientHueDirection, GradientInterpolation, GradientSpace, GradientSpread};
@@ -25,6 +26,10 @@ pub enum ColorPickerMessage {
 	Open { initial_value: FillChoice, allow_none: bool, disabled: bool },
 	/// Clear the picker state. Called by the frontend when the popover closes.
 	Close,
+	/// Sample the canvas in logical viewport pixels, optionally reading the top object's source paint.
+	SampleCanvas { position: [f64; 2] },
+	SetSampleMode { mode: SampleMode },
+	CanvasSampled { request: u64, color: graphene_std::Color },
 
 	/// Visual sat/val/hue/alpha drag updates from `VisualColorPickersInput`.
 	VisualUpdate { update: VisualColorPickersInputUpdate },

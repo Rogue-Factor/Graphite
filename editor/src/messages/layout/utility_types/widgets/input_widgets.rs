@@ -1,3 +1,4 @@
+use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::frontend::IconName;
 use crate::messages::input_mapper::utility_types::misc::ActionShortcut;
 use crate::messages::layout::utility_types::widget_prelude::*;
@@ -705,6 +706,8 @@ pub struct ColorComparisonInput {
 #[derivative(Debug, PartialEq)]
 pub struct ColorPresetsInput {
 	// Content
+	#[serde(rename = "sampleMode")]
+	pub sample_mode: SampleMode,
 	pub disabled: bool,
 	#[serde(rename = "showNoneOption")]
 	pub show_none_option: bool,
@@ -723,6 +726,8 @@ pub struct ColorPresetsInput {
 pub enum ColorPresetsInputUpdate {
 	Preset(FillChoice<SRGBA8>),
 	EyedropperColorCode(String),
+	SetSampleMode(SampleMode),
+	SampleCanvas { position: [f64; 2] },
 }
 
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]

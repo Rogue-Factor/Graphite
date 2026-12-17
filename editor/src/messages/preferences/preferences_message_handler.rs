@@ -1,4 +1,5 @@
 use crate::consts::{UI_SCALE_DEFAULT, VIEWPORT_ZOOM_WHEEL_RATE};
+use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::input_mapper::key_mapping::MappingVariant;
 use crate::messages::preferences::SelectionMode;
 use crate::messages::prelude::*;
@@ -21,6 +22,7 @@ pub struct PreferencesMessageHandler {
 	pub viewport_zoom_wheel_rate: f64,
 	pub ui_scale: f64,
 	pub disable_ui_acceleration: bool,
+	pub sample_mode: SampleMode,
 	pub save_with_history: bool,
 	/// This person's id across documents. A decimal string, since the browser's JSON loses 64-bit precision.
 	#[serde(with = "u64_as_string")]
@@ -55,6 +57,7 @@ impl Default for PreferencesMessageHandler {
 			viewport_zoom_wheel_rate: VIEWPORT_ZOOM_WHEEL_RATE,
 			ui_scale: UI_SCALE_DEFAULT,
 			disable_ui_acceleration: true, // TODO: Set this back to false once we have ui acceleration working more reliably
+			sample_mode: SampleMode::default(),
 			save_with_history: false,
 			user_id: crate::application::generate_uuid(),
 			user_name: String::new(),
@@ -138,6 +141,9 @@ impl MessageHandler<PreferencesMessage, PreferencesMessageContext<'_>> for Prefe
 			PreferencesMessage::DisableUIAcceleration { disable_ui_acceleration } => {
 				self.disable_ui_acceleration = disable_ui_acceleration;
 			}
+			PreferencesMessage::SetSampleMode { mode } => {
+				self.sample_mode = mode;
+			}
 			PreferencesMessage::SaveWithHistory { enabled } => {
 				self.save_with_history = enabled;
 			}
@@ -188,6 +194,17 @@ mod u64_as_string {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn picker_mode_round_trip_and_legacy_default() {
+		let mut preferences: PreferencesMessageHandler = serde_json::from_str(r#"{"ui_scale":1.25}"#).unwrap();
+		assert_eq!(preferences.sample_mode, SampleMode::Composite);
+		for mode in [SampleMode::Opaque, SampleMode::Top, SampleMode::Composite] {
+			preferences.sample_mode = mode;
+			let stored = serde_json::to_string(&preferences).unwrap();
+			assert_eq!(PreferencesMessageHandler::from_stored(Some(&stored)), preferences);
+		}
+	}
 
 	#[test]
 	fn a_first_launch_without_stored_preferences_has_a_user_id() {
