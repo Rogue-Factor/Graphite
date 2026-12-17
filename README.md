@@ -1,3 +1,15 @@
+# Graphite Desktop · Linux performance experiments
+
+This is Rogue-Factor’s independent fork of [Graphite](https://github.com/GraphiteEditor/Graphite) for drawing on a high-refresh Linux desktop. OpenAI Codex generated the experimental code and helped with profiling. These changes have not been reviewed or endorsed by upstream.
+
+The **desktop-performance** branch includes faster Pen hover, paced previews, buffered Freehand strokes, and two smoothing options. The **master** branch tracks the upstream source separately.
+
+**[Usage, benchmarks and limitations](desktop/experiments/README.md)** · [Compare with the tested base](https://github.com/Rogue-Factor/Graphite/compare/d7e5edddbb1a021a59c81c51d25ae387cab5a1f2...desktop-performance)
+
+The project links and downloads below belong to upstream Graphite.
+
+---
+
 <a href="https://graphite.art/">
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/9366c148-4405-484f-909a-9a3526eb9209">
