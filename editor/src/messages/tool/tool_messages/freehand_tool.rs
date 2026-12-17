@@ -29,6 +29,7 @@ pub struct FreehandTool {
 
 pub struct FreehandOptions {
 	smooth: bool,
+	ultra_smooth: bool,
 	drawing: DrawingToolState,
 }
 
@@ -37,6 +38,7 @@ impl Default for FreehandOptions {
 		Self {
 			drawing: DrawingToolState::new(false),
 			smooth: true,
+			ultra_smooth: false,
 		}
 	}
 }
@@ -63,6 +65,7 @@ pub enum FreehandToolMessage {
 #[derive(PartialEq, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum FreehandOptionsUpdate {
 	Smooth(bool),
+	UltraSmooth(bool),
 	FillColor(FillChoice),
 	FillEnabled(bool),
 	StrokeOption(StrokeOptionsUpdate),
@@ -180,6 +183,29 @@ impl LayoutHolder for FreehandTool {
 				.widget_instance(),
 		);
 		widgets.push(TextLabel::new("Smooth").for_checkbox(id).widget_instance());
+		let ultra_id = CheckboxId::new();
+		let tip = "Removes wiggles on release. Reduces accuracy.";
+		widgets.push(Separator::new(SeparatorStyle::Unrelated).widget_instance());
+		widgets.push(
+			CheckboxInput::new(self.options.ultra_smooth)
+				.tooltip_label("Ultra Smooth")
+				.tooltip_description(tip)
+				.for_label(ultra_id)
+				.on_update(|value: &CheckboxInput| {
+					FreehandToolMessage::UpdateOptions {
+						options: FreehandOptionsUpdate::UltraSmooth(value.checked),
+					}
+					.into()
+				})
+				.widget_instance(),
+		);
+		widgets.push(
+			TextLabel::new("Ultra Smooth")
+				.tooltip_label("Ultra Smooth")
+				.tooltip_description(tip)
+				.for_checkbox(ultra_id)
+				.widget_instance(),
+		);
 		Layout(vec![LayoutGroup::row(widgets)])
 	}
 }
@@ -208,7 +234,18 @@ impl<'a> MessageHandler<ToolMessage, &mut ToolActionMessageContext<'a>> for Free
 			return;
 		};
 		match options {
-			FreehandOptionsUpdate::Smooth(value) => self.options.smooth = value,
+			FreehandOptionsUpdate::Smooth(value) => {
+				self.options.smooth = value;
+				if !value {
+					self.options.ultra_smooth = false;
+				}
+			}
+			FreehandOptionsUpdate::UltraSmooth(value) => {
+				self.options.ultra_smooth = value;
+				if value {
+					self.options.smooth = true;
+				}
+			}
 			FreehandOptionsUpdate::FillColor(fill_choice) => {
 				apply_fill_color_pick(&mut self.options.drawing, fill_choice, context.document, responses);
 			}
@@ -448,7 +485,7 @@ impl Fsm for FreehandToolFsmState {
 			}
 			(FreehandToolFsmState::Drawing, FreehandToolMessage::DragStop) => {
 				if let (Some((mut trace, _, _)), Some(layer)) = (tool_data.preview.take(), tool_data.layer) {
-					let path = trace.path();
+					let path = trace.finish(tool_options.ultra_smooth);
 					let mut modifications = Vec::with_capacity(path.elements().len() * 2);
 					let mut previous = None;
 					for elem in path.elements() {

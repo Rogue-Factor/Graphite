@@ -59,6 +59,75 @@ impl Trace {
 		self.span(self.frozen, n - 1);
 		&self.path
 	}
+	/// Finish once on release. During the drag the normal incremental preview remains in use.
+	pub(super) fn finish(&mut self, ultra: bool) -> &BezPath {
+		if !ultra || !self.smooth || self.points.len() < 5 {
+			return self.path();
+		}
+		let mut length = 0.;
+		for pair in self.points.windows(2) {
+			length += pair[0].distance(pair[1]);
+		}
+		if !length.is_finite() || length <= self.unit {
+			return self.path();
+		}
+
+		// Uniform arc-length samples give the same weight to slow and fast motions.
+		// Limit memory even for extreme transforms or widely separated events.
+		let spans = ((length / (12. * self.unit)).ceil() as usize).clamp(4, self.points.len().min(65536));
+		let count = spans * 6;
+		let mut samples = Vec::with_capacity(count + 1);
+		let mut edge = 1;
+		let mut offset = 0.;
+		let mut size = self.points[0].distance(self.points[1]);
+		for i in 0..=count {
+			let at = length * (i as f64 / count as f64);
+			while edge + 1 < self.points.len() && offset + size < at {
+				offset += size;
+				edge += 1;
+				size = self.points[edge - 1].distance(self.points[edge]);
+			}
+			let t = if size > 0. { ((at - offset) / size).clamp(0., 1.) } else { 0. };
+			samples.push(self.points[edge - 1].lerp(self.points[edge], t));
+		}
+		samples[count] = *self.points.last().unwrap();
+		// A symmetric Gaussian with reflected ends avoids shortening the stroke.
+		let weights: [f64; 18] = std::array::from_fn(|i| (-0.5 * ((i + 1) as f64 / 6.).powi(2)).exp());
+		let norm = 1. + 2. * weights.iter().sum::<f64>();
+		let mut knots = Vec::with_capacity(spans + 1);
+		knots.push(samples[0]);
+		for i in (6..count).step_by(6) {
+			let mut sum = samples[i];
+			for (j, &w) in weights.iter().enumerate() {
+				let r = j + 1;
+				let left = if r > i { 2. * samples[0] - samples[r - i] } else { samples[i - r] };
+				let right = if i + r > count { 2. * samples[count] - samples[2 * count - i - r] } else { samples[i + r] };
+				sum += (left + right) * w;
+			}
+			knots.push(sum / norm);
+		}
+		knots.push(samples[count]);
+		// Use one shared tangent on both sides of each knot.
+		let tangent = |i: usize| {
+			if i == 0 {
+				return knots[1] - knots[0];
+			}
+			if i == spans {
+				return knots[i] - knots[i - 1];
+			}
+			let a = knots[i] - knots[i - 1];
+			let b = knots[i + 1] - knots[i];
+			((a + b) * 0.5).clamp_length_max(a.length().min(b.length()))
+		};
+		let mut path = BezPath::new();
+		path.move_to(pt(knots[0]));
+		for i in 1..=spans {
+			path.curve_to(pt(knots[i - 1] + tangent(i - 1) / 3.), pt(knots[i] - tangent(i) / 3.), pt(knots[i]));
+		}
+		self.path = path;
+		&self.path
+	}
+
 	fn neighbors(&self, i: usize) -> (usize, usize) {
 		let p = self.points[i];
 		let r2 = (4. * self.unit).powi(2);
@@ -155,6 +224,29 @@ impl Trace {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn test_freehand_ultra_reduces_ripple_after_release() {
+		let mut trace = Trace::new(1., true);
+		for i in 0..=400 {
+			trace.push(DVec2::new(i as f64, 3. * (i as f64 * std::f64::consts::PI / 8.).sin()));
+		}
+		let preview = trace.path().clone();
+		assert_eq!(trace.finish(false), &preview);
+		let result = trace.finish(true);
+		assert!(result.elements().len() < preview.elements().len());
+		assert_eq!(result.elements().first(), preview.elements().first());
+		assert_eq!(result.elements().last().unwrap().end_point(), preview.elements().last().unwrap().end_point());
+		assert!(result.elements().iter().all(|e| e.end_point().unwrap().y.abs() < 0.1));
+	}
+	#[test]
+	fn test_freehand_ultra_short_strokes() {
+		let mut trace = Trace::new(1., true);
+		for i in 0..=8 {
+			trace.push(DVec2::new(i as f64, 0.));
+			let result = trace.finish(true);
+			assert_eq!(result.elements().last().unwrap().end_point(), Some(Point::new(i as f64, 0.)));
+		}
+	}
 	use super::*;
 
 	#[test]
