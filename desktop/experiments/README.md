@@ -1,10 +1,10 @@
 # Linux desktop drawing experiments
 
-This branch starts from [Graphite d7e5edd](https://github.com/GraphiteEditor/Graphite/commit/d7e5edddbb1a021a59c81c51d25ae387cab5a1f2). The changes were developed with an AI coding agent, OpenAI Codex, for personal use. This is an independent experiment. Keep backups of artwork when testing.
+This branch starts from Graphite commit `d7e5edd`. The changes were developed with an AI coding agent, OpenAI Codex, for personal use. This is an independent experiment. Keep backups of artwork when testing.
 
 ## Try it
 
-Build the **desktop-performance** branch using the [project setup guide](../../README.md#contributingbuilding-the-code). For a quick regression check with the project dependencies installed, run `cargo test --release -p graphite-editor --lib test_freehand`. All 20 matching tests passed locally on the tested source.
+With the project dependencies installed, build the **desktop-performance** branch with `cargo build --release -p graphite-desktop`. For a quick regression check, run `cargo test --release -p graphite-editor --lib test_freehand`. All 20 matching tests passed locally on the tested source.
 
 - **Pen (P)** keeps the latest idle mouse position and flushes it before input boundaries. Visible anchors are grouped in viewport cells with nearby lookup and matching result reuse. The index is refreshed when the metadata generation or viewport transform changes.
 - **Freehand (N)** keeps distinct samples during a drag, draws a temporary overlay, and commits a batch of vector edits on release. Escape discards the buffer. The preview follows the stroke width, caps, joins and miter limit.
