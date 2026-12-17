@@ -73,6 +73,16 @@ impl DesktopWrapper {
 		(Self { editor }, runtime)
 	}
 
+	/// Take only a pending overlay draw. Other UI refreshes still use the browser clock.
+	pub fn flush_hover_overlay(&mut self) -> Vec<DesktopFrontendMessage> {
+		use graphite_editor::messages::prelude::OverlaysMessage;
+		let draw: messages::EditorMessage = OverlaysMessage::Draw.into();
+		let pending = &mut self.editor.dispatcher.frontend_update_messages;
+		let Some(index) = pending.iter().position(|message| *message == draw) else { return Vec::new() };
+		pending.remove(index);
+		DesktopWrapperMessageDispatcher::new(&mut self.editor).execute_overlay(draw)
+	}
+
 	pub fn dispatch(&mut self, message: DesktopWrapperMessage) -> Vec<DesktopFrontendMessage> {
 		let mut executor = DesktopWrapperMessageDispatcher::new(&mut self.editor);
 		executor.queue_desktop_wrapper_message(message);

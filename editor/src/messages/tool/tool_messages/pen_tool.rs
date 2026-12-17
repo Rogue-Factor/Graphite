@@ -1,3 +1,4 @@
+mod preview_anchors;
 use super::tool_prelude::*;
 use crate::consts::{COLOR_OVERLAY_BLUE, COLOR_OVERLAY_BLUE_05, HIDE_HANDLE_DISTANCE, SEGMENT_OVERLAY_SIZE};
 use crate::messages::input_mapper::utility_types::pointer::MouseKeys;
@@ -433,6 +434,7 @@ enum TargetHandle {
 
 #[derive(Clone, Debug, Default)]
 struct PenToolData {
+	preview_anchors: preview_anchors::PreviewAnchors,
 	latest_points: Vec<LastPoint>,
 	point_index: usize,
 	handle_end: Option<DVec2>,
@@ -1832,7 +1834,7 @@ impl Fsm for PenToolFsmState {
 				let document_to_viewport = document.metadata().document_to_viewport;
 				let press_position = snap_session.shown_position().map_or(input.mouse.position, |position| document_to_viewport.transform_point2(position));
 
-				let close_to_point = closest_point(document, press_position, tolerance, document.metadata().all_layers(), |_| false).is_some();
+				let close_to_point = tool_data.preview_anchors.close(document, press_position);
 				if let Some((anchor, _)) = tool_data.hovered_continuation.filter(|&(_, found_in)| found_in == document_to_viewport) {
 					overlay_context.hover_manipulator_anchor(document_to_viewport.transform_point2(anchor), false);
 				} else if !close_to_point && let Some(closest_segment) = shape_editor.upper_closest_segment(&document.network_interface, press_position, tolerance) {
@@ -2347,7 +2349,10 @@ impl Fsm for PenToolFsmState {
 				let continued = continued_anchor(document, input.mouse.position);
 				let pointer = match continued {
 					Some((layer, _, position)) => layer_to_document(document, layer).transform_point2(position),
-					None => joined_point(document, shape_editor, input.mouse.position).unwrap_or(free),
+					None => match tool_data.preview_anchors.join(document, input.mouse.position) {
+						Some((layer, _, position)) => layer_to_document(document, layer).transform_point2(position),
+						None => joined_segment(document, shape_editor, input.mouse.position).unwrap_or(free),
+					},
 				};
 				let landed = snap_session.snap_point(view, pointer, PointOptions::default());
 
@@ -2559,6 +2564,10 @@ fn joined_point(document: &DocumentMessageHandler, shape_editor: &ShapeState, vi
 		return Some(layer_to_document(document, layer).transform_point2(position));
 	}
 
+	joined_segment(document, shape_editor, viewport_position)
+}
+
+fn joined_segment(document: &DocumentMessageHandler, shape_editor: &ShapeState, viewport_position: DVec2) -> Option<DVec2> {
 	let segment = shape_editor.upper_closest_segment(&document.network_interface, viewport_position, crate::consts::SNAP_POINT_TOLERANCE)?;
 	Some(document.metadata().document_to_viewport.inverse().transform_point2(segment.closest_point_to_viewport()))
 }

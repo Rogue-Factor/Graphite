@@ -1,8 +1,9 @@
 use crate::ui::Cursor;
 use crate::wrapper::Texture;
-use crate::wrapper::messages::{DataTransfer, DesktopWrapperMessage};
+use crate::wrapper::messages::{DataTransfer, DesktopWrapperMessage, InputMessage};
 
 pub(crate) enum AppEvent {
+	MouseHover(InputMessage),
 	UiUpdate(wgpu::Texture),
 	CursorChange(Cursor),
 	UiInitialized,

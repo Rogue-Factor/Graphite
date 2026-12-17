@@ -23,6 +23,15 @@ impl<'a> DesktopWrapperMessageDispatcher<'a> {
 		}
 	}
 
+	pub(crate) fn execute_overlay(mut self, draw: EditorMessage) -> Vec<DesktopFrontendMessage> {
+		let messages = self.editor.handle_message(draw);
+		let ui: Vec<_> = messages.into_iter().filter_map(|message| intercept_frontend_message(&mut self, message)).collect();
+		if !ui.is_empty() {
+			self.respond(DesktopFrontendMessage::ToUi(ui));
+		}
+		self.execute()
+	}
+
 	pub(crate) fn execute(mut self) -> Vec<DesktopFrontendMessage> {
 		self.process_queue();
 		self.responses

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::data_transfer::TypeHint;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, MouseButton, StartCause, WindowEvent};
+use winit::event::{ElementState, MouseButton, PointerSource, StartCause, WindowEvent};
 use winit::event_loop::run_on_demand::EventLoopExtRunOnDemand;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, DndAction, EventLoop};
 use winit::window::WindowId;
@@ -25,10 +25,15 @@ use crate::render::{RenderError, RenderState};
 use crate::spawner::TokioSpawner;
 use crate::ui::{InputEvent, Ui, UiBackend, UiCommand};
 use crate::window::Window;
-use crate::wrapper::messages::{DataTransfer, DesktopFrontendMessage, DesktopWrapperMessage, FrontendMessage, IngestAction};
+use crate::wrapper::messages::{DataTransfer, DesktopFrontendMessage, DesktopWrapperMessage, FrontendMessage, IngestAction, InputMessage};
 use crate::wrapper::{DesktopWrapper, FolderStore, MmapResourceStorage, WgpuContext, WgpuExecutor};
 
+const PREVIEW_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 240);
+
 pub(crate) struct App {
+	next_preview: Instant,
+	pending_preview: Option<InputMessage>,
+
 	render_state: Option<RenderState>,
 	wgpu_executor: WgpuExecutor,
 	window: Option<Window>,
@@ -147,6 +152,8 @@ impl App {
 		}
 
 		Self {
+			next_preview: Instant::now(),
+			pending_preview: None,
 			render_state: None,
 			wgpu_executor,
 			window: None,
@@ -474,6 +481,22 @@ impl App {
 		}
 	}
 
+	fn draw_preview(&mut self) {
+		let Some(message) = self.pending_preview.take() else { return };
+		let now = Instant::now();
+		// Keep a steady deadline through short scheduling delays. Never replay missed ticks.
+		if now >= self.next_preview {
+			self.next_preview = if now >= self.next_preview + PREVIEW_INTERVAL {
+				now + PREVIEW_INTERVAL
+			} else {
+				self.next_preview + PREVIEW_INTERVAL
+			};
+		}
+		self.dispatch_desktop_wrapper_message(DesktopWrapperMessage::Input(message));
+		let responses = self.desktop_wrapper.flush_hover_overlay();
+		self.handle_desktop_frontend_messages(responses);
+	}
+
 	fn user_event(&mut self, event_loop: &dyn ActiveEventLoop, event: AppEvent) {
 		match event {
 			AppEvent::UiInitialized => {
@@ -483,6 +506,7 @@ impl App {
 					self.ui.send(UiCommand::Message(message));
 				}
 			}
+			AppEvent::MouseHover(message) => self.pending_preview = Some(message),
 			AppEvent::DesktopWrapperMessage(message) => self.dispatch_desktop_wrapper_message(message),
 			AppEvent::ViewportTexture(texture) => {
 				if let Some(texture) = texture
@@ -585,7 +609,13 @@ impl ApplicationHandler for App {
 	}
 
 	fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
+		// Render notifications can pass pending motion. Input boundaries must preserve order.
 		while let Ok(event) = self.app_event_receiver.try_recv() {
+			match &event {
+				AppEvent::DesktopWrapperMessage(message) if message.is_input_boundary() => self.draw_preview(),
+				AppEvent::OpenFiles(_) => self.draw_preview(),
+				_ => {}
+			}
 			self.user_event(event_loop, event);
 		}
 	}
@@ -608,9 +638,17 @@ impl ApplicationHandler for App {
 			));
 		}
 
+		let mouse_move = matches!(event, WindowEvent::PointerMoved { source: PointerSource::Mouse, .. }) && !self.input_state.pointer_locked();
 		self.input_state.process(
 			&event,
-			|message| self.app_event_scheduler.schedule(AppEvent::DesktopWrapperMessage(DesktopWrapperMessage::Input(message))),
+			|message| {
+				let hover = mouse_move && matches!(&message, InputMessage::PointerMove { editor_mouse_state, .. } if editor_mouse_state.mouse_keys.is_empty());
+				self.app_event_scheduler.schedule(if hover {
+					AppEvent::MouseHover(message)
+				} else {
+					AppEvent::DesktopWrapperMessage(DesktopWrapperMessage::Input(message))
+				});
+			},
 			|input| self.ui.send(UiCommand::Input(input)),
 		);
 
@@ -715,7 +753,14 @@ impl ApplicationHandler for App {
 	}
 
 	fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
-		event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(10)));
+		if self.pending_preview.is_some() && Instant::now() >= self.next_preview {
+			self.draw_preview();
+		}
+		let mut deadline = Instant::now() + Duration::from_millis(10);
+		if self.pending_preview.is_some() {
+			deadline = deadline.min(self.next_preview);
+		}
+		event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
 	}
 }
 

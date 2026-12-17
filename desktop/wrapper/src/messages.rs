@@ -83,6 +83,18 @@ pub enum DesktopWrapperMessage {
 	LoadThirdPartyLicenses { text: String },
 }
 
+impl DesktopWrapperMessage {
+	pub fn is_input_boundary(&self) -> bool {
+		match self {
+			Self::FromUi(message) => {
+				!matches!(message.as_ref(), EditorMessage::Batched { messages } if matches!(messages.first(), Some(EditorMessage::InputPreprocessor(InputMessage::CurrentTime { .. }))))
+			}
+			Self::Wake => false,
+			_ => true,
+		}
+	}
+}
+
 pub enum SaveFileDialogContext {
 	Document { document_id: DocumentId, content: Vec<u8> },
 	File { content: Vec<u8> },
