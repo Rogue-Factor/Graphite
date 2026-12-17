@@ -580,6 +580,16 @@ impl OverlayContext {
 		});
 	}
 
+	/// Keep the sampled path in local coordinates and transform it at draw time.
+	pub fn freehand_preview(&mut self, path: &BezPath, transform: DAffine2, width: f64, color: String) {
+		let path = path.clone();
+		self.record(move |overlays| {
+			let affine = overlays.get_transform() * kurbo::Affine::new(transform.to_cols_array());
+			let stroke = kurbo::Stroke::new(width).with_join(kurbo::Join::Round);
+			overlays.scene.stroke(&stroke, affine, OverlayContextInternal::parse_color(&color), None, &path);
+		});
+	}
+
 	/// Strokes the path with a 1px line, leaving any open subpaths open.
 	pub fn stroke_path(&mut self, bezpath: &BezPath, transform: DAffine2, color: &str) {
 		let (bezpath, color) = (bezpath.clone(), color.to_owned());

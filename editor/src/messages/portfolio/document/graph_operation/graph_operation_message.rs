@@ -113,6 +113,10 @@ pub enum GraphOperationMessage {
 		transform_in: TransformIn,
 		skip_rerender: bool,
 	},
+	VectorBatch {
+		layer: LayerNodeIdentifier,
+		modifications: Vec<VectorModificationType>,
+	},
 	Vector {
 		layer: LayerNodeIdentifier,
 		modification_type: VectorModificationType,

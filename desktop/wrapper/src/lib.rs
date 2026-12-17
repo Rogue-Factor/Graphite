@@ -73,6 +73,10 @@ impl DesktopWrapper {
 		(Self { editor }, runtime)
 	}
 
+	pub fn freehand_active(&self) -> bool {
+		self.editor.dispatcher.freehand_active()
+	}
+
 	/// Take only a pending overlay draw. Other UI refreshes still use the browser clock.
 	pub fn flush_hover_overlay(&mut self) -> Vec<DesktopFrontendMessage> {
 		use graphite_editor::messages::prelude::OverlaysMessage;

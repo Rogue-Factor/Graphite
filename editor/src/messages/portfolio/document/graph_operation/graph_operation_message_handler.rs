@@ -175,7 +175,15 @@ impl MessageHandler<GraphOperationMessage, GraphOperationMessageContext<'_>> for
 					return;
 				}
 				if let Some(mut modify_inputs) = ModifyInputsContext::new_with_layer(layer, network_interface, responses) {
-					modify_inputs.vector_modify(modification_type);
+					modify_inputs.vector_modify(std::slice::from_ref(&modification_type));
+				}
+			}
+			GraphOperationMessage::VectorBatch { layer, modifications } => {
+				if layer != LayerNodeIdentifier::ROOT_PARENT
+					&& !modifications.is_empty()
+					&& let Some(mut modify_inputs) = ModifyInputsContext::new_with_layer(layer, network_interface, responses)
+				{
+					modify_inputs.vector_modify(&modifications);
 				}
 			}
 			GraphOperationMessage::NewBrushGroupLayer {

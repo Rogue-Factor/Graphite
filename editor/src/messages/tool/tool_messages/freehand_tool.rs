@@ -246,6 +246,7 @@ impl ToolTransition for FreehandTool {
 
 #[derive(Clone, Debug, Default)]
 struct FreehandToolData {
+	preview: Option<(kurbo::BezPath, String, f64)>,
 	end_point: Option<(DVec2, PointId)>,
 	dragged: bool,
 	layer: Option<LayerNodeIdentifier>,
@@ -278,6 +279,17 @@ impl Fsm for FreehandToolFsmState {
 		let ToolMessage::Freehand(event) = event else { return self };
 		match (self, event) {
 			(_, FreehandToolMessage::Overlays { context: mut overlay_context }) => {
+				if let (Some((path, color, width)), Some(layer)) = (&tool_data.preview, tool_data.layer) {
+					let transform = if let Some(start) = tool_data.new_layer_viewport_start {
+						let mut transform = document.metadata().document_to_viewport;
+						transform.translation = start;
+						transform
+					} else {
+						document.metadata().transform_to_viewport_if_feeds(layer, &document.network_interface)
+					};
+					overlay_context.freehand_preview(path, transform, *width, color.clone());
+					return self;
+				}
 				// The endpoint of a selected path that a press would continue, which is only marked while anchors are shown
 				let selected_nodes = document.network_interface.selected_nodes();
 				let continued = (self == FreehandToolFsmState::Ready && overlay_context.visibility_settings.anchors())
@@ -301,6 +313,7 @@ impl Fsm for FreehandToolFsmState {
 				responses.add(DocumentMessage::StartTransaction);
 
 				tool_data.dragged = false;
+				tool_data.preview = None;
 				tool_data.end_point = None;
 				tool_data.new_layer_viewport_start = None;
 
@@ -346,6 +359,17 @@ impl Fsm for FreehandToolFsmState {
 				tool_data.layer = Some(layer);
 				tool_data.new_layer_viewport_start = Some(input.mouse.position);
 
+				// Only buffer ordinary new, unfilled strokes. Existing paths need the original endpoint logic.
+				let drawing = &tool_options.drawing;
+				let working = crate::messages::tool::common_functionality::color_selector::stroke_working_color(global_tool_data, drawing.colors_swapped);
+				if document.overlays_visibility_settings.all()
+					&& drawing.fill.enabled != Some(true)
+					&& drawing.dash_lengths.as_ref().unwrap_or(&drawing.stroke_defaults.dash_lengths).is_empty()
+					&& let Some(FillChoice::Solid(color)) = drawing.stroke.new_shape_paint(drawing.natural_stroke_enabled, working)
+				{
+					let color = format!("#{}", graphene_std::color::SRGBA8::from(color).to_rgba_hex());
+					tool_data.preview = Some((kurbo::BezPath::new(), color, drawing.effective_line_weight()));
+				}
 				// Position the layer at the initial mouse position via Transform
 				responses.add(DeferMessage::AfterGraphRun {
 					messages: vec![translation_transform_set(document, layer, input.mouse.position), NodeGraphMessage::RunDocumentGraph.into()],
@@ -372,12 +396,46 @@ impl Fsm for FreehandToolFsmState {
 						transform.inverse().transform_point2(input.mouse.position)
 					};
 
-					extend_path_with_next_segment(tool_data, position, true, responses);
+					if let Some((path, _, _)) = &mut tool_data.preview {
+						let point = kurbo::Point::new(position.x, position.y);
+						if position.is_finite() && path.elements().last().is_none_or(|elem| elem.end_point() != Some(point)) {
+							if path.elements().is_empty() {
+								path.move_to(point);
+							} else {
+								path.line_to(point);
+							}
+							tool_data.dragged = true;
+							responses.add(OverlaysMessage::Draw);
+						}
+					} else {
+						extend_path_with_next_segment(tool_data, position, true, responses);
+					}
 				}
 
 				FreehandToolFsmState::Drawing
 			}
 			(FreehandToolFsmState::Drawing, FreehandToolMessage::DragStop) => {
+				if let (Some((path, _, _)), Some(layer)) = (tool_data.preview.take(), tool_data.layer) {
+					let mut modifications = Vec::with_capacity(path.elements().len() * 2);
+					let mut previous = None;
+					for point in path.elements().iter().filter_map(|elem| elem.end_point()) {
+						let id = PointId::generate();
+						modifications.push(VectorModificationType::InsertPoint {
+							id,
+							position: DVec2::new(point.x, point.y),
+						});
+						if let Some(last) = previous {
+							modifications.push(VectorModificationType::InsertSegment {
+								id: SegmentId::generate(),
+								points: [last, id],
+								handles: [None, None],
+							});
+						}
+						previous = Some(id);
+					}
+					responses.add(GraphOperationMessage::VectorBatch { layer, modifications });
+					responses.add(OverlaysMessage::Draw);
+				}
 				if tool_data.dragged {
 					responses.add(DocumentMessage::CommitTransaction);
 				} else {
@@ -391,6 +449,8 @@ impl Fsm for FreehandToolFsmState {
 				FreehandToolFsmState::Ready
 			}
 			(FreehandToolFsmState::Drawing, FreehandToolMessage::Abort) => {
+				tool_data.preview = None;
+				responses.add(OverlaysMessage::Draw);
 				responses.add(DocumentMessage::AbortTransaction);
 				tool_data.layer = None;
 				tool_data.end_point = None;
@@ -515,6 +575,19 @@ mod test_freehand {
 		}
 
 		Ok(())
+	}
+
+	#[tokio::test]
+	async fn test_freehand_long_stroke_keeps_samples_in_one_transaction() {
+		let mut editor = EditorTestUtils::create();
+		editor.new_document().await;
+		let points: Vec<_> = (0..=1024).map(|i| DVec2::new(100. + i as f64 * 0.25, 150. + (i as f64 * 0.05).sin() * 50.)).collect();
+		draw_freehand_stroke(&mut editor, &points).await;
+		verify_path_points(&get_vector_and_transform_list(&mut editor).await, &points[1..], 1e-5).unwrap();
+		editor.handle_message(DocumentMessage::Undo).await;
+		assert_eq!(layer_count(&editor), 0);
+		editor.handle_message(DocumentMessage::Redo).await;
+		verify_path_points(&get_vector_and_transform_list(&mut editor).await, &points[1..], 1e-5).unwrap();
 	}
 
 	#[tokio::test]

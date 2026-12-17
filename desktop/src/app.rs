@@ -33,6 +33,7 @@ const PREVIEW_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 240);
 pub(crate) struct App {
 	next_preview: Instant,
 	pending_preview: Option<InputMessage>,
+	stroke_dirty: bool,
 
 	render_state: Option<RenderState>,
 	wgpu_executor: WgpuExecutor,
@@ -154,6 +155,7 @@ impl App {
 		Self {
 			next_preview: Instant::now(),
 			pending_preview: None,
+			stroke_dirty: false,
 			render_state: None,
 			wgpu_executor,
 			window: None,
@@ -482,7 +484,11 @@ impl App {
 	}
 
 	fn draw_preview(&mut self) {
-		let Some(message) = self.pending_preview.take() else { return };
+		let message = self.pending_preview.take();
+		if message.is_none() && !self.stroke_dirty {
+			return;
+		}
+		self.stroke_dirty = false;
 		let now = Instant::now();
 		// Keep a steady deadline through short scheduling delays. Never replay missed ticks.
 		if now >= self.next_preview {
@@ -492,7 +498,9 @@ impl App {
 				self.next_preview + PREVIEW_INTERVAL
 			};
 		}
-		self.dispatch_desktop_wrapper_message(DesktopWrapperMessage::Input(message));
+		if let Some(message) = message {
+			self.dispatch_desktop_wrapper_message(DesktopWrapperMessage::Input(message));
+		}
 		let responses = self.desktop_wrapper.flush_hover_overlay();
 		self.handle_desktop_frontend_messages(responses);
 	}
@@ -612,6 +620,15 @@ impl ApplicationHandler for App {
 		// Render notifications can pass pending motion. Input boundaries must preserve order.
 		while let Ok(event) = self.app_event_receiver.try_recv() {
 			match &event {
+				// Preserve each Freehand sample. Limit only the overlay redraw rate.
+				AppEvent::DesktopWrapperMessage(DesktopWrapperMessage::Input(InputMessage::PointerMove { editor_mouse_state, .. }))
+					if !editor_mouse_state.mouse_keys.is_empty() && self.desktop_wrapper.freehand_active() =>
+				{
+					if self.pending_preview.is_some() {
+						self.draw_preview();
+					}
+					self.stroke_dirty = true;
+				}
 				AppEvent::DesktopWrapperMessage(message) if message.is_input_boundary() => self.draw_preview(),
 				AppEvent::OpenFiles(_) => self.draw_preview(),
 				_ => {}
@@ -753,11 +770,11 @@ impl ApplicationHandler for App {
 	}
 
 	fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
-		if self.pending_preview.is_some() && Instant::now() >= self.next_preview {
+		if (self.pending_preview.is_some() || self.stroke_dirty) && Instant::now() >= self.next_preview {
 			self.draw_preview();
 		}
 		let mut deadline = Instant::now() + Duration::from_millis(10);
-		if self.pending_preview.is_some() {
+		if self.pending_preview.is_some() || self.stroke_dirty {
 			deadline = deadline.min(self.next_preview);
 		}
 		event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));

@@ -115,6 +115,10 @@ const DEBUG_MESSAGE_BLOCK_LIST: &[MessageDiscriminant] = &[
 const DEBUG_MESSAGE_ENDING_BLOCK_LIST: &[&str] = &["PointerMove", "PointerOutsideViewport", "Overlays", "Draw", "CurrentTime", "Time"];
 
 impl Dispatcher {
+	pub fn freehand_active(&self) -> bool {
+		self.message_handlers.tool_message_handler.tool_state.tool_data.active_tool_type == crate::messages::tool::utility_types::ToolType::Freehand
+	}
+
 	pub fn new(
 		environment: Environment,
 		resource_storage: Arc<dyn ResourceStorage>,

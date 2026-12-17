@@ -1014,11 +1014,11 @@ impl<'a> ModifyInputsContext<'a> {
 		Some(node_id)
 	}
 
-	pub fn vector_modify(&mut self, modification_type: VectorModificationType) {
+	pub fn vector_modify(&mut self, modifications: &[VectorModificationType]) {
 		let Some(path_node_id) = self.existing_proto_node_id(graphene_std::vector::path::IDENTIFIER, true) else {
 			return;
 		};
-		self.network_interface.vector_modify(&path_node_id, modification_type);
+		self.network_interface.vector_modify(&path_node_id, modifications);
 		self.responses.add(InspectorMessage::Refresh);
 		self.responses.add(NodeGraphMessage::RunDocumentGraph);
 	}
