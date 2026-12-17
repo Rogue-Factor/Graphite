@@ -488,7 +488,7 @@ impl App {
 		if message.is_none() && !self.stroke_dirty {
 			return;
 		}
-		self.stroke_dirty = false;
+		let held = std::mem::take(&mut self.stroke_dirty);
 		let now = Instant::now();
 		// Keep a steady deadline through short scheduling delays. Never replay missed ticks.
 		if now >= self.next_preview {
@@ -501,7 +501,7 @@ impl App {
 		if let Some(message) = message {
 			self.dispatch_desktop_wrapper_message(DesktopWrapperMessage::Input(message));
 		}
-		let responses = self.desktop_wrapper.flush_hover_overlay();
+		let responses = self.desktop_wrapper.flush_hover_overlay(held);
 		self.handle_desktop_frontend_messages(responses);
 	}
 
@@ -627,7 +627,11 @@ impl ApplicationHandler for App {
 					if self.pending_preview.is_some() {
 						self.draw_preview();
 					}
-					self.stroke_dirty = true;
+					// Hold the redraw outside the frontend queue so its 60 Hz tick cannot
+					// submit an extra frame between two preview deadlines.
+					self.user_event(event_loop, event);
+					self.stroke_dirty |= self.desktop_wrapper.take_pending_overlay();
+					continue;
 				}
 				AppEvent::DesktopWrapperMessage(message) if message.is_input_boundary() => self.draw_preview(),
 				AppEvent::OpenFiles(_) => self.draw_preview(),

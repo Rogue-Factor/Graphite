@@ -1,3 +1,4 @@
+mod fit;
 use super::tool_prelude::*;
 use crate::consts::SNAP_POINT_TOLERANCE;
 use crate::messages::portfolio::document::node_graph::document_node_definitions::resolve_proto_node_type;
@@ -27,6 +28,7 @@ pub struct FreehandTool {
 }
 
 pub struct FreehandOptions {
+	smooth: bool,
 	drawing: DrawingToolState,
 }
 
@@ -34,6 +36,7 @@ impl Default for FreehandOptions {
 	fn default() -> Self {
 		Self {
 			drawing: DrawingToolState::new(false),
+			smooth: true,
 		}
 	}
 }
@@ -59,6 +62,7 @@ pub enum FreehandToolMessage {
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
 #[derive(PartialEq, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum FreehandOptionsUpdate {
+	Smooth(bool),
 	FillColor(FillChoice),
 	FillEnabled(bool),
 	StrokeOption(StrokeOptionsUpdate),
@@ -83,7 +87,7 @@ impl ToolMetadata for FreehandTool {
 		"Freehand Tool".into()
 	}
 	fn tooltip_description(&self) -> String {
-		"Draws a path that follows the pointer as you drag, like sketching with a pencil. The result is a dense polyline of straight segments.".into()
+		"Draws a path that follows the pointer as you drag, like sketching with a pencil. Enable Smooth to fit curves to new solid, unfilled strokes.".into()
 	}
 	fn tool_type(&self) -> crate::messages::tool::utility_types::ToolType {
 		ToolType::Freehand
@@ -160,6 +164,22 @@ impl LayoutHolder for FreehandTool {
 			.into()
 		}));
 
+		let id = CheckboxId::new();
+		widgets.push(Separator::new(SeparatorStyle::Unrelated).widget_instance());
+		widgets.push(
+			CheckboxInput::new(self.options.smooth)
+				.tooltip_label("Smooth")
+				.tooltip_description("Fit curves to new solid, unfilled strokes with overlays visible. Turn off to keep every distinct point.")
+				.for_label(id)
+				.on_update(|value: &CheckboxInput| {
+					FreehandToolMessage::UpdateOptions {
+						options: FreehandOptionsUpdate::Smooth(value.checked),
+					}
+					.into()
+				})
+				.widget_instance(),
+		);
+		widgets.push(TextLabel::new("Smooth").for_checkbox(id).widget_instance());
 		Layout(vec![LayoutGroup::row(widgets)])
 	}
 }
@@ -188,6 +208,7 @@ impl<'a> MessageHandler<ToolMessage, &mut ToolActionMessageContext<'a>> for Free
 			return;
 		};
 		match options {
+			FreehandOptionsUpdate::Smooth(value) => self.options.smooth = value,
 			FreehandOptionsUpdate::FillColor(fill_choice) => {
 				apply_fill_color_pick(&mut self.options.drawing, fill_choice, context.document, responses);
 			}
@@ -246,7 +267,7 @@ impl ToolTransition for FreehandTool {
 
 #[derive(Clone, Debug, Default)]
 struct FreehandToolData {
-	preview: Option<(kurbo::BezPath, String, f64)>,
+	preview: Option<(fit::Trace, String, kurbo::Stroke)>,
 	end_point: Option<(DVec2, PointId)>,
 	dragged: bool,
 	layer: Option<LayerNodeIdentifier>,
@@ -279,7 +300,7 @@ impl Fsm for FreehandToolFsmState {
 		let ToolMessage::Freehand(event) = event else { return self };
 		match (self, event) {
 			(_, FreehandToolMessage::Overlays { context: mut overlay_context }) => {
-				if let (Some((path, color, width)), Some(layer)) = (&tool_data.preview, tool_data.layer) {
+				if let (Some((trace, color, stroke)), Some(layer)) = (&mut tool_data.preview, tool_data.layer) {
 					let transform = if let Some(start) = tool_data.new_layer_viewport_start {
 						let mut transform = document.metadata().document_to_viewport;
 						transform.translation = start;
@@ -287,7 +308,7 @@ impl Fsm for FreehandToolFsmState {
 					} else {
 						document.metadata().transform_to_viewport_if_feeds(layer, &document.network_interface)
 					};
-					overlay_context.freehand_preview(path, transform, *width, color.clone());
+					overlay_context.freehand_preview(trace.path(), transform, stroke.clone(), color.clone());
 					return self;
 				}
 				// The endpoint of a selected path that a press would continue, which is only marked while anchors are shown
@@ -368,7 +389,24 @@ impl Fsm for FreehandToolFsmState {
 					&& let Some(FillChoice::Solid(color)) = drawing.stroke.new_shape_paint(drawing.natural_stroke_enabled, working)
 				{
 					let color = format!("#{}", graphene_std::color::SRGBA8::from(color).to_rgba_hex());
-					tool_data.preview = Some((kurbo::BezPath::new(), color, drawing.effective_line_weight()));
+					use graphene_std::vector::style::{StrokeCap, StrokeJoin};
+					let defaults = &drawing.stroke_defaults;
+					let cap = match drawing.stroke_cap.unwrap_or(defaults.cap) {
+						StrokeCap::Round => kurbo::Cap::Round,
+						StrokeCap::Square => kurbo::Cap::Square,
+						StrokeCap::Butt => kurbo::Cap::Butt,
+					};
+					let join = match drawing.stroke_join.unwrap_or(defaults.join) {
+						StrokeJoin::Round => kurbo::Join::Round,
+						StrokeJoin::Bevel => kurbo::Join::Bevel,
+						StrokeJoin::Miter => kurbo::Join::Miter,
+					};
+					let stroke = kurbo::Stroke::new(drawing.effective_line_weight())
+						.with_caps(cap)
+						.with_join(join)
+						.with_miter_limit(drawing.miter_limit.unwrap_or(defaults.miter_limit));
+					let scale = document.metadata().document_to_viewport.matrix2.x_axis.length();
+					tool_data.preview = Some((fit::Trace::new(scale, tool_options.smooth), color, stroke));
 				}
 				// Position the layer at the initial mouse position via Transform
 				responses.add(DeferMessage::AfterGraphRun {
@@ -396,14 +434,8 @@ impl Fsm for FreehandToolFsmState {
 						transform.inverse().transform_point2(input.mouse.position)
 					};
 
-					if let Some((path, _, _)) = &mut tool_data.preview {
-						let point = kurbo::Point::new(position.x, position.y);
-						if position.is_finite() && path.elements().last().is_none_or(|elem| elem.end_point() != Some(point)) {
-							if path.elements().is_empty() {
-								path.move_to(point);
-							} else {
-								path.line_to(point);
-							}
+					if let Some((trace, _, _)) = &mut tool_data.preview {
+						if trace.push(position) {
 							tool_data.dragged = true;
 							responses.add(OverlaysMessage::Draw);
 						}
@@ -415,23 +447,27 @@ impl Fsm for FreehandToolFsmState {
 				FreehandToolFsmState::Drawing
 			}
 			(FreehandToolFsmState::Drawing, FreehandToolMessage::DragStop) => {
-				if let (Some((path, _, _)), Some(layer)) = (tool_data.preview.take(), tool_data.layer) {
+				if let (Some((mut trace, _, _)), Some(layer)) = (tool_data.preview.take(), tool_data.layer) {
+					let path = trace.path();
 					let mut modifications = Vec::with_capacity(path.elements().len() * 2);
 					let mut previous = None;
-					for point in path.elements().iter().filter_map(|elem| elem.end_point()) {
+					for elem in path.elements() {
+						let Some(point) = elem.end_point() else { continue };
+						let position = DVec2::new(point.x, point.y);
 						let id = PointId::generate();
-						modifications.push(VectorModificationType::InsertPoint {
-							id,
-							position: DVec2::new(point.x, point.y),
-						});
-						if let Some(last) = previous {
+						modifications.push(VectorModificationType::InsertPoint { id, position });
+						if let Some((last, start)) = previous {
+							let handles = match *elem {
+								kurbo::PathEl::CurveTo(c, d, _) => [Some(DVec2::new(c.x, c.y) - start), Some(DVec2::new(d.x, d.y) - position)],
+								_ => [None, None],
+							};
 							modifications.push(VectorModificationType::InsertSegment {
 								id: SegmentId::generate(),
 								points: [last, id],
-								handles: [None, None],
+								handles,
 							});
 						}
-						previous = Some(id);
+						previous = Some((id, position));
 					}
 					responses.add(GraphOperationMessage::VectorBatch { layer, modifications });
 					responses.add(OverlaysMessage::Draw);
@@ -471,7 +507,7 @@ impl Fsm for FreehandToolFsmState {
 	fn update_hints(&self, responses: &mut VecDeque<Message>) {
 		let hint_data = match self {
 			FreehandToolFsmState::Ready => HintData(vec![HintGroup(vec![
-				HintInfo::mouse(MouseMotion::LmbDrag, "Draw Polyline"),
+				HintInfo::mouse(MouseMotion::LmbDrag, "Draw Freehand"),
 				// TODO: Only show this if a single layer is selected and it's of a valid type (e.g. a vector path but not raster or artboard)
 				HintInfo::keys([Key::Shift], "Append to Selected Layer").prepend_plus(),
 			])]),
@@ -582,12 +618,40 @@ mod test_freehand {
 		let mut editor = EditorTestUtils::create();
 		editor.new_document().await;
 		let points: Vec<_> = (0..=1024).map(|i| DVec2::new(100. + i as f64 * 0.25, 150. + (i as f64 * 0.05).sin() * 50.)).collect();
-		draw_freehand_stroke(&mut editor, &points).await;
+		editor.select_tool(ToolType::Freehand).await;
+		editor
+			.handle_message(FreehandToolMessage::UpdateOptions {
+				options: FreehandOptionsUpdate::Smooth(false),
+			})
+			.await;
+		editor.drag_path(&points, ModifierKeys::empty()).await;
 		verify_path_points(&get_vector_and_transform_list(&mut editor).await, &points[1..], 1e-5).unwrap();
 		editor.handle_message(DocumentMessage::Undo).await;
 		assert_eq!(layer_count(&editor), 0);
 		editor.handle_message(DocumentMessage::Redo).await;
 		verify_path_points(&get_vector_and_transform_list(&mut editor).await, &points[1..], 1e-5).unwrap();
+	}
+
+	#[tokio::test]
+	async fn test_freehand_fitted_geometry_and_undo() {
+		let mut editor = EditorTestUtils::create();
+		editor.new_document().await;
+		let points: Vec<_> = (0..=512).map(|i| DVec2::new(100. + i as f64 * 0.5, 150. + (i as f64 * 0.03).sin() * 25.)).collect();
+		draw_freehand_stroke(&mut editor, &points).await;
+		let geometry = get_vector_and_transform_list(&mut editor).await;
+		let (vector, transform) = &geometry[0];
+		let count = vector.anchor_points().count();
+		assert!(count > 2 && count < 128);
+		assert_eq!(vector.segment_ids().len(), count - 1);
+		assert!(vector.segment_iter().any(|(_, seg, _, _)| matches!(seg, kurbo::PathSeg::Cubic(_))));
+		let anchors = vector.anchor_positions();
+		assert!(transform.transform_point2(anchors[0]).abs_diff_eq(points[1], 1e-5));
+		assert!(transform.transform_point2(anchors[count - 1]).abs_diff_eq(points[512], 1e-5));
+		editor.handle_message(DocumentMessage::Undo).await;
+		assert_eq!(layer_count(&editor), 0);
+		editor.handle_message(DocumentMessage::Redo).await;
+		let restored = get_vector_and_transform_list(&mut editor).await;
+		assert_eq!(restored[0].0.anchor_positions(), anchors);
 	}
 
 	#[tokio::test]

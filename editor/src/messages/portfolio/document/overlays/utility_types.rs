@@ -581,11 +581,11 @@ impl OverlayContext {
 	}
 
 	/// Keep the sampled path in local coordinates and transform it at draw time.
-	pub fn freehand_preview(&mut self, path: &BezPath, transform: DAffine2, width: f64, color: String) {
+	pub fn freehand_preview(&mut self, path: &BezPath, transform: DAffine2, stroke: kurbo::Stroke, color: String) {
 		let path = path.clone();
 		self.record(move |overlays| {
 			let affine = overlays.get_transform() * kurbo::Affine::new(transform.to_cols_array());
-			let stroke = kurbo::Stroke::new(width).with_join(kurbo::Join::Round);
+
 			overlays.scene.stroke(&stroke, affine, OverlayContextInternal::parse_color(&color), None, &path);
 		});
 	}
