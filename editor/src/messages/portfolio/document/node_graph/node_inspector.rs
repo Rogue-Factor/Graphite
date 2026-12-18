@@ -3475,16 +3475,16 @@ fn combined_fill_row(layer: LayerNodeIdentifier, network: &NodeNetworkInterface)
 		Some(Graphic::ColorList(list)) => list.element(0).copied(),
 		_ => None,
 	};
-	let tooltip = if color.is_some() {
-		"Edit the fill of the combined result without changing its child layers."
-	} else {
-		"Add a black fill to the combined result. Child layers keep their own paint."
-	};
+	let label = if color.is_some() { "Result fill · inherited" } else { "Replace inherited paint" };
 	LayoutGroup::row(vec![
-		TextButton::new("Add Fill")
-			.tooltip_description(tooltip)
+		TextLabel::new(label).widget_instance(),
+		ColorInput::new(color.map_or(FillChoice::None, |c| FillChoice::Solid(c.into())))
+			.allow_none(false)
+			.mixed(color.is_none())
+			.tooltip_label(label)
+			.tooltip_description("Choose a solid color for this result. Child layers retain their paint.")
 			.disabled(network.is_locked(&layer.to_node(), &[]))
-			.on_update(move |_: &TextButton| add_result_fill(layer, color.unwrap_or(Color::BLACK)))
+			.on_update(move |c: &ColorInput| c.value.as_solid().map_or(Message::NoOp, |v| add_result_fill(layer, Color::from(v))))
 			.widget_instance(),
 	])
 }
@@ -3594,6 +3594,57 @@ pub(crate) fn generate_node_inspector(node_id: NodeId, context: &mut NodeInspect
 
 	// An expanded section also contains the sections of the chain feeding one of its inputs, wired up into that input
 	let network_path = context.selection_network_path;
+	if network_path.is_empty()
+		&& context.network_interface.is_layer(&node_id, network_path)
+		&& let Some((chain, _)) = input_chain(node_id, LAYER_SECONDARY_INPUT_INDEX, context.network_interface, network_path)
+	{
+		let network = &*context.network_interface;
+		if let Some(layer) = combined_fill_target(node_id, &chain, network) {
+			layout.insert(0, combined_fill_row(layer, network));
+		} else {
+			let mut fill = None;
+			for id in chain {
+				if !network.is_visible(&id, &[]) {
+					continue;
+				}
+				let Some(DefinitionIdentifier::ProtoNode(reference)) = network.reference(&id, &[]) else {
+					continue;
+				};
+				if reference == graphene_std::vector_nodes::fill::IDENTIFIER {
+					if fill.is_some() {
+						break;
+					}
+					fill = Some(id);
+				}
+				if reference == graphene_std::path_bool_nodes::boolean_operation::IDENTIFIER || reference == graphene_std::vector_nodes::combine_paths::IDENTIFIER {
+					if let Some(id) = fill {
+						layout.insert(
+							0,
+							LayoutGroup::row(vec![
+								TextButton::new("Use inherited fill")
+									.disabled(network.is_locked(&node_id, &[]) || network.is_locked(&id, &[]))
+									.tooltip_description("Remove this result’s fill override and use the child paint.")
+									.on_update(move |_| Message::Batched {
+										messages: Box::new([
+											DocumentMessage::StartTransaction.into(),
+											NodeGraphMessage::DeleteNodes {
+												node_ids: vec![id],
+												delete_children: false,
+											}
+											.into(),
+											DocumentMessage::EndTransaction.into(),
+											InspectorMessage::Refresh.into(),
+										]),
+									})
+									.widget_instance(),
+							]),
+						);
+					}
+					break;
+				}
+			}
+		}
+	}
 	let mut chain_wire = None;
 	if expanded
 		&& let Some(input_index) = expanded_input_chain(&node_id, context.inspector_expanded_input_chains, context.network_interface, network_path)
@@ -3604,14 +3655,6 @@ pub(crate) fn generate_node_inspector(node_id: NodeId, context: &mut NodeInspect
 			data_type: input_type.displayed_type(),
 			is_list: input_type.is_list(),
 		});
-
-		if network_path.is_empty()
-			&& input_index == LAYER_SECONDARY_INPUT_INDEX
-			&& context.network_interface.is_layer(&node_id, network_path)
-			&& let Some(layer) = combined_fill_target(node_id, &chain, context.network_interface)
-		{
-			layout.push(combined_fill_row(layer, context.network_interface));
-		}
 
 		for chain_node_id in chain {
 			let mut chain_section = generate_node_inspector(chain_node_id, context);

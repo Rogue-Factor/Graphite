@@ -120,6 +120,10 @@ impl Dispatcher {
 		self.message_handlers.tool_message_handler.tool_state.tool_data.active_tool_type == crate::messages::tool::utility_types::ToolType::Freehand
 	}
 
+	pub fn road_active(&self) -> bool {
+		self.message_handlers.tool_message_handler.tool_state.tool_data.active_tool_type == crate::messages::tool::utility_types::ToolType::Road
+	}
+
 	pub fn new(
 		environment: Environment,
 		resource_storage: Arc<dyn ResourceStorage>,

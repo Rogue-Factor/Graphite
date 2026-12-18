@@ -620,6 +620,18 @@ impl ApplicationHandler for App {
 		// Render notifications can pass pending motion. Input boundaries must preserve order.
 		while let Ok(event) = self.app_event_receiver.try_recv() {
 			match &event {
+				// Road edits are position-based. Keep only the latest left drag until
+				// the preview deadline. The boundary arm below flushes it before release,
+				// a modifier change, cancellation, or a tool switch.
+				AppEvent::DesktopWrapperMessage(DesktopWrapperMessage::Input(message @ InputMessage::PointerMove { editor_mouse_state, .. }))
+					if editor_mouse_state.mouse_keys == crate::wrapper::messages::MouseKeys::LEFT && self.desktop_wrapper.road_active() =>
+				{
+					self.pending_preview = Some(message.clone());
+					if Instant::now() >= self.next_preview {
+						self.draw_preview();
+					}
+					continue;
+				}
 				// Preserve each Freehand sample. Limit only the overlay redraw rate.
 				AppEvent::DesktopWrapperMessage(DesktopWrapperMessage::Input(InputMessage::PointerMove { editor_mouse_state, .. }))
 					if !editor_mouse_state.mouse_keys.is_empty() && self.desktop_wrapper.freehand_active() =>

@@ -34,6 +34,10 @@ pub enum ToolMessage {
 	#[child]
 	Spline(SplineToolMessage),
 	#[child]
+	Distance(DistanceToolMessage),
+	#[child]
+	Road(RoadToolMessage),
+	#[child]
 	Shape(ShapeToolMessage),
 	#[child]
 	Text(TextToolMessage),
@@ -65,6 +69,8 @@ pub enum ToolMessage {
 	ActivateToolPen,
 	ActivateToolFreehand,
 	ActivateToolSpline,
+	ActivateToolDistance,
+	ActivateToolRoad,
 	ActivateToolShapeLine,
 	ActivateToolShapeRectangle,
 	ActivateToolShapeEllipse,

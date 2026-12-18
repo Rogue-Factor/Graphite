@@ -413,6 +413,8 @@ pub enum ToolType {
 	Pen,
 	Freehand,
 	Spline,
+	Distance,
+	Road,
 	Shape,
 	Line,      // Shape tool alias
 	Rectangle, // Shape tool alias
@@ -464,6 +466,8 @@ fn list_tools_in_groups() -> Vec<Vec<ToolRole>> {
 			ToolRole::Normal(Box::<pen_tool::PenTool>::default()),
 			ToolRole::Normal(Box::<freehand_tool::FreehandTool>::default()),
 			ToolRole::Normal(Box::<spline_tool::SplineTool>::default()),
+			ToolRole::Normal(Box::<distance_tool::DistanceTool>::default()),
+			ToolRole::Normal(Box::<road_tool::RoadTool>::default()),
 			ToolRole::Shape(ShapeType::Line),
 			ToolRole::Shape(ShapeType::Rectangle),
 			ToolRole::Shape(ShapeType::Ellipse),
@@ -515,6 +519,8 @@ pub fn tool_message_to_tool_type(tool_message: &ToolMessage) -> ToolType {
 		ToolMessage::Pen(_) => ToolType::Pen,
 		ToolMessage::Freehand(_) => ToolType::Freehand,
 		ToolMessage::Spline(_) => ToolType::Spline,
+		ToolMessage::Distance(_) => ToolType::Distance,
+		ToolMessage::Road(_) => ToolType::Road,
 		ToolMessage::Shape(_) => ToolType::Shape, // Includes the Line, Rectangle, and Ellipse aliases
 		ToolMessage::Text(_) => ToolType::Text,
 
@@ -544,6 +550,8 @@ pub fn tool_type_to_activate_tool_message(tool_type: ToolType) -> ToolMessageDis
 		ToolType::Pen => ToolMessageDiscriminant::ActivateToolPen,
 		ToolType::Freehand => ToolMessageDiscriminant::ActivateToolFreehand,
 		ToolType::Spline => ToolMessageDiscriminant::ActivateToolSpline,
+		ToolType::Distance => ToolMessageDiscriminant::ActivateToolDistance,
+		ToolType::Road => ToolMessageDiscriminant::ActivateToolRoad,
 		ToolType::Line => ToolMessageDiscriminant::ActivateToolShapeLine,           // Shape tool alias
 		ToolType::Rectangle => ToolMessageDiscriminant::ActivateToolShapeRectangle, // Shape tool alias
 		ToolType::Ellipse => ToolMessageDiscriminant::ActivateToolShapeEllipse,     // Shape tool alias

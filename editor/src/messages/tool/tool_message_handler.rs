@@ -82,6 +82,8 @@ impl ToolMessageHandler {
 			ToolMessage::ActivateToolPen => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Pen }),
 			ToolMessage::ActivateToolFreehand => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Freehand }),
 			ToolMessage::ActivateToolSpline => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Spline }),
+			ToolMessage::ActivateToolDistance => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Distance }),
+			ToolMessage::ActivateToolRoad => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Road }),
 			ToolMessage::ActivateToolShape => {
 				if self.tool_state.tool_data.active_shape_type.is_some() {
 					self.tool_state.tool_data.active_shape_type = None;
@@ -344,7 +346,7 @@ impl ToolMessageHandler {
 				responses.add(ContextMenuMessage::Show {
 					sections,
 					search: None,
-					on_close: None,
+					on_close: (self.tool_state.tool_data.active_tool_type == ToolType::Select).then(|| Box::new(SelectToolMessage::PreviewUnderneath { node: None }.into())),
 				});
 			}
 			ToolMessage::ResetColors => {
@@ -488,6 +490,8 @@ impl MessageHandler<ToolMessage, ToolMessageContext<'_>> for ToolMessageHandler 
 			ActivateToolPen,
 			ActivateToolFreehand,
 			ActivateToolSpline,
+			ActivateToolDistance,
+			ActivateToolRoad,
 			ActivateToolShapeLine,
 			ActivateToolShapeRectangle,
 			ActivateToolShapeEllipse,

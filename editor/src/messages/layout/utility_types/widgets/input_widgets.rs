@@ -1,8 +1,8 @@
-use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::frontend::IconName;
 use crate::messages::input_mapper::utility_types::misc::ActionShortcut;
 use crate::messages::layout::utility_types::widget_prelude::*;
 use crate::messages::message::Message;
+use crate::messages::preferences::utility_types::SampleMode;
 use derivative::*;
 use graphene_std::Color;
 use graphene_std::color::SRGBA8;
@@ -705,6 +705,10 @@ pub struct ColorComparisonInput {
 #[derive(Clone, Default, Derivative, serde::Serialize, serde::Deserialize, WidgetBuilder)]
 #[derivative(Debug, PartialEq)]
 pub struct ColorPresetsInput {
+	#[serde(rename = "samplePreview")]
+	pub sample_preview: String,
+	#[serde(rename = "sampleStatus")]
+	pub sample_status: String,
 	// Content
 	#[serde(rename = "sampleMode")]
 	pub sample_mode: SampleMode,
@@ -727,6 +731,7 @@ pub enum ColorPresetsInputUpdate {
 	Preset(FillChoice<SRGBA8>),
 	EyedropperColorCode(String),
 	SetSampleMode(SampleMode),
+	PreviewCanvas { position: [f64; 2] },
 	SampleCanvas { position: [f64; 2] },
 }
 

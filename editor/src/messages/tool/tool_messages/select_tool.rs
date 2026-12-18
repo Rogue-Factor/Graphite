@@ -105,6 +105,15 @@ pub struct SelectToolPointerKeys {
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
 #[derive(PartialEq, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum SelectToolMessage {
+	PreviewUnderneath {
+		node: Option<NodeId>,
+	},
+	CycleUnderneath {
+		wheel: bool,
+		reverse: bool,
+	},
+	CommitUnderneath,
+
 	// Standard messages
 	Abort,
 	SelectionChanged,
@@ -170,6 +179,18 @@ impl ToolEditTarget for SelectTool {
 	}
 }
 
+fn pick_candidates(document: &DocumentMessageHandler, input: &InputPreprocessorMessageHandler, viewport: &ViewportMessageHandler) -> Vec<LayerNodeIdentifier> {
+	let net = &document.network_interface;
+	document
+		.click_xray(input, viewport)
+		.filter(|&l| {
+			l != LayerNodeIdentifier::ROOT_PARENT
+				&& !net.is_artboard(&l.to_node(), &[])
+				&& net.is_layer_visible(l)
+				&& !l.ancestors(document.metadata()).any(|p| p != LayerNodeIdentifier::ROOT_PARENT && net.is_locked(&p.to_node(), &[]))
+		})
+		.collect()
+}
 impl ToolContextMenu for SelectTool {
 	fn context_menu_available(&self) -> bool {
 		matches!(self.fsm_state, SelectToolFsmState::Ready { .. })
@@ -178,6 +199,22 @@ impl ToolContextMenu for SelectTool {
 	fn context_menu_sections(&mut self, context: &mut ToolActionMessageContext, responses: &mut VecDeque<Message>) -> MenuListEntrySections {
 		let ToolActionMessageContext { document, input, viewport, .. } = context;
 
+		let candidates = pick_candidates(document, input, viewport);
+		if candidates.len() > 1 {
+			let items = candidates
+				.into_iter()
+				.enumerate()
+				.map(|(index, layer)| {
+					let id = layer.to_node();
+					let name = document.network_interface.display_name(&id, &[]);
+					MenuListEntry::new(format!("pick-{index}"))
+						.label(format!("{}  {}", index + 1, if name.is_empty() { "Untitled Layer" } else { &name }))
+						.on_update(move |_| SelectToolMessage::PreviewUnderneath { node: Some(id) }.into())
+						.on_commit(move |_| NodeGraphMessage::SelectedNodesSet { nodes: vec![id] }.into())
+				})
+				.collect();
+			return vec![vec![MenuListEntry::new("Pick underneath").label("Pick underneath").children(vec![items])]];
+		}
 		// Like a click, a right-click on a layer outside the selection selects it, so the menu acts on what was clicked, while one inside the selection keeps it
 		if let Some(clicked) = document.click(input, viewport) {
 			let metadata = document.metadata();
@@ -507,7 +544,7 @@ impl<'a> MessageHandler<ToolMessage, &mut ToolActionMessageContext<'a>> for Sele
 		);
 
 		let additional = match self.fsm_state {
-			SelectToolFsmState::Ready { .. } => actions!(SelectToolMessageDiscriminant; DragStart),
+			SelectToolFsmState::Ready { .. } => actions!(SelectToolMessageDiscriminant; DragStart, CycleUnderneath, CommitUnderneath),
 			_ => actions!(SelectToolMessageDiscriminant; DragStop),
 		};
 		common.extend(additional);
@@ -579,6 +616,8 @@ struct Slide {
 
 #[derive(Clone, Debug, Default)]
 struct SelectToolData {
+	menu_preview: Option<NodeId>,
+	underneath: Option<(Vec<LayerNodeIdentifier>, usize, DVec2, bool)>,
 	drag_start: ViewportPosition,
 	drag_current: ViewportPosition,
 	slide: Option<Slide>,
@@ -997,7 +1036,70 @@ impl Fsm for SelectToolFsmState {
 
 		let ToolMessage::Select(event) = event else { return self };
 		match (self, event) {
+			(state, SelectToolMessage::PreviewUnderneath { node }) => {
+				tool_data.menu_preview = node;
+				responses.add(OverlaysMessage::Draw);
+				state
+			}
+			(state, SelectToolMessage::CycleUnderneath { wheel, reverse }) => {
+				let pos = input.mouse.position;
+				let (hits, last) = match &tool_data.underneath {
+					Some((items, i, origin, held)) if *held == wheel && pos.distance(*origin) < 4. => (items.clone(), Some(*i)),
+					_ => {
+						let hits = pick_candidates(document, input, viewport);
+						let selected = hits.iter().position(|l| document.network_interface.selected_nodes().selected_layers_contains(*l, document.metadata()));
+						(hits, selected)
+					}
+				};
+				if hits.is_empty() {
+					return state;
+				}
+				let back = if wheel { input.mouse.scroll_delta.y < 0. } else { reverse };
+				let i = last.map_or(0, |i| (i + if back { hits.len() - 1 } else { 1 }) % hits.len());
+				let layer = hits[i];
+				if !wheel && layer.exists(document.metadata()) {
+					responses.add(NodeGraphMessage::SelectedNodesSet { nodes: vec![layer.to_node()] });
+				}
+				tool_data.underneath = Some((hits, i, pos, wheel));
+				responses.add(OverlaysMessage::Draw);
+				state
+			}
+			(state, SelectToolMessage::CommitUnderneath) => {
+				if let Some((hits, i, _, true)) = tool_data.underneath.take()
+					&& hits[i].exists(document.metadata())
+				{
+					responses.add(NodeGraphMessage::SelectedNodesSet { nodes: vec![hits[i].to_node()] });
+				}
+				responses.add(OverlaysMessage::Draw);
+				state
+			}
+			(state, SelectToolMessage::Abort) if tool_data.underneath.is_some() => {
+				tool_data.underneath = None;
+				responses.add(OverlaysMessage::Draw);
+				state
+			}
 			(_, SelectToolMessage::Overlays { context: mut overlay_context }) => {
+				if let Some(id) = tool_data.menu_preview {
+					let layer = LayerNodeIdentifier::new_unchecked(id);
+					if layer.exists(document.metadata()) {
+						draw_layer_outline(&mut overlay_context, document, layer, Some("#00baff"));
+						return self;
+					}
+				}
+				if let Some((hits, i, p, _)) = &tool_data.underneath
+					&& input.mouse.position.distance(*p) < 4.
+					&& hits[*i].exists(document.metadata())
+				{
+					let l = hits[*i];
+					draw_layer_outline(&mut overlay_context, document, l, Some("#00baff"));
+					super::distance_tool::label(
+						&overlay_context,
+						*p,
+						&format!("{} · {} of {}", document.network_interface.display_name(&l.to_node(), &[]), i + 1, hits.len()),
+					);
+					return self;
+				}
+				tool_data.underneath = None;
 				crate::messages::tool::common_functionality::layer_origin_cross::draw_for_selected_layers(&mut overlay_context, document);
 
 				let selected_layers_count = document.network_interface.selected_nodes().selected_unlocked_layers(&document.network_interface).count();

@@ -77,6 +77,10 @@ impl DesktopWrapper {
 		self.editor.dispatcher.freehand_active()
 	}
 
+	pub fn road_active(&self) -> bool {
+		self.editor.dispatcher.road_active()
+	}
+
 	/// Take only a pending overlay draw. Other UI refreshes still use the browser clock.
 	pub fn take_pending_overlay(&mut self) -> bool {
 		use graphite_editor::messages::prelude::OverlaysMessage;

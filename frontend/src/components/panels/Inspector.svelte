@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getContext, onMount, onDestroy } from "svelte";
 	import LayoutCol from "/src/components/layout/LayoutCol.svelte";
+	import QuickProperties from "./QuickProperties.svelte";
 	import WidgetLayout from "/src/components/widgets/WidgetLayout.svelte";
 	import { createDragToggleManager, destroyDragToggleManager } from "/src/managers/drag-toggle";
 	import type { DragToggleListener } from "/src/managers/drag-toggle";
@@ -10,6 +11,7 @@
 
 	const editor = getContext<EditorWrapper>("editor");
 
+	let advanced = false;
 	let sectionsCol: LayoutCol | undefined;
 
 	// Interactive dragging to reorder Inspector node sections (a selected layer's chain nodes, or pinned nodes)
@@ -216,7 +218,12 @@
 
 <LayoutCol class="inspector">
 	<LayoutCol class="sections" classes={{ dragging }} scrollableY={true} bind:this={sectionsCol} on:pointerdown={sectionPointerDown}>
-		<WidgetLayout layout={inspectorLayout} layoutTarget="Inspector" />
+		<button class="property-mode" on:click={()=>advanced=!advanced}>{advanced ? "Common properties" : "Advanced · All nodes"} <small>F4 · Float</small></button>
+ {#if advanced}
+ <WidgetLayout layout={inspectorLayout} layoutTarget="Inspector" />
+ {:else}
+ <QuickProperties />
+ {/if}
 		{#if dragging && insertMarker}
 			<div class="insert-mark" style:top={`${insertMarker.top}px`} style:left={`${insertMarker.left}px`} style:width={`${insertMarker.width}px`}></div>
 		{/if}
@@ -224,7 +231,8 @@
 </LayoutCol>
 
 <style lang="scss">
-	.inspector {
+	.property-mode { display:flex;justify-content:space-between; padding:7px 10px; width:100%; background:var(--color-3-darkgray); color:inherit;cursor:pointer; }
+ .inspector {
 		height: 100%;
 		flex: 1 1 100%;
 

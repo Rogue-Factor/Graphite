@@ -60,6 +60,8 @@ pub use crate::messages::tool::tool_messages::pen_tool::{PenToolMessage, PenTool
 pub use crate::messages::tool::tool_messages::select_tool::{SelectToolMessage, SelectToolMessageDiscriminant};
 pub use crate::messages::tool::tool_messages::shape_tool::{ShapeToolMessage, ShapeToolMessageDiscriminant};
 pub use crate::messages::tool::tool_messages::spline_tool::{SplineToolMessage, SplineToolMessageDiscriminant};
+pub use crate::messages::tool::tool_messages::distance_tool::{DistanceToolMessage, DistanceToolMessageDiscriminant};
+pub use crate::messages::tool::tool_messages::road_tool::{RoadToolMessage, RoadToolMessageDiscriminant};
 pub use crate::messages::tool::tool_messages::text_tool::{TextToolMessage, TextToolMessageDiscriminant};
 
 // Helper/miscellaneous

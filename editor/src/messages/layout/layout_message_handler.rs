@@ -566,7 +566,13 @@ impl LayoutMessageHandler {
 							}
 
 							// If we've reached here without returning early, we have a final entry in the path and we should now execute its callback.
-							(final_entry.unwrap().on_commit.callback)(&())
+							let Some(entry) = final_entry else { return };
+							// A trailing null denotes a preview request, without selecting a menu item.
+							if value_path.last().is_some_and(|v| v.is_null()) && entry.value.starts_with("pick-") {
+								(entry.on_update.callback)(&())
+							} else {
+								(entry.on_commit.callback)(&())
+							}
 						}
 					}
 				};

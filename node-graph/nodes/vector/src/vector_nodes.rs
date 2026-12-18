@@ -5583,3 +5583,104 @@ mod test {
 		assert_eq!(solidified.attribute::<Appearance>(ATTR_APPEARANCE, 0), filled.attribute::<Appearance>(ATTR_APPEARANCE));
 	}
 }
+
+/// Paint from low to high, merging the surfaces of roads at the same level.
+#[node_macro::node(category("Vector: Style"), icon("NodeStroke"), path(core_types::vector))]
+fn road(
+	_: impl Ctx,
+	/// Editable centerlines, including any branches.
+	content: Item<Vector>,
+	/// Width of the road surface between its edges.
+	#[default(18.)]
+	#[unit(" px")]
+	#[hard(0.01..)]
+	width: Item<f64>,
+	/// Thickness of the border on each side.
+	#[default(2.)]
+	#[unit(" px")]
+	#[hard(0..)]
+	edge: Item<f64>,
+	/// Road surface color.
+	#[default(Color::WHITE)]
+	surface: Item<Color>,
+	/// Color of the road edges.
+	#[default(Color::BLACK)]
+	border: Item<Color>,
+	/// Per-segment width factors and levels maintained by the Road tool.
+	#[default("")]
+	#[widget(ParsedWidgetOverride::Hidden)]
+	profile: Item<String>,
+) -> List<Vector> {
+	let width = width.into_element().max(0.01);
+	let edge = edge.into_element().max(0.);
+	let profile = crate::road_profile::RoadProfile::decode(profile.element());
+	let (vector, attributes) = content.into_parts();
+	let paths = attributes.get::<List<Path>>(ATTR_PATHS).unwrap_or_else(|| no_paths());
+	let mut levels = std::collections::BTreeMap::<i32, (BezPath, BezPath)>::new();
+	let mut ends = std::collections::HashMap::<_, Vec<_>>::new();
+	for (id, curve, start, end) in vector.segment_iter(paths) {
+		let level = profile.level(id);
+		let (outline, fill) = levels.entry(level).or_default();
+		let radii = profile.widths(id, start, width).map(|w| w / 2.);
+		crate::road_profile::append_road(fill, curve, radii);
+		if edge > 0. {
+			crate::road_profile::append_road(outline, curve, radii.map(|r| r + edge));
+		}
+		if edge > 0. || profile.has_bevel(start) || profile.has_bevel(end) {
+			ends.entry(start).or_default().push((level, curve, radii, id));
+			ends.entry(end).or_default().push((level, curve.subsegment(1. ..0.), [radii[1], radii[0]], id));
+		}
+	}
+	for (&anchor, arms) in &ends {
+		if profile.has_bevel(anchor) {
+			crate::road_profile::round_junction(arms, anchor, &profile, edge, &mut levels);
+		}
+	}
+	// At ordinary bends, cover the upper end cap with a short continuation
+	// of the lower surface. Keep the border intact at multi-way crossings.
+	if edge > 0. && levels.len() > 1 {
+		for arms in ends.values_mut() {
+			let [a, b] = arms.as_mut_slice() else { continue };
+			if a.0 == b.0 {
+				continue;
+			}
+			let (low, high) = if a.0 < b.0 { (a, b) } else { (b, a) };
+			let (_, curve, [r, s], _) = *low;
+			let t = curve.inv_arclen(high.2[0] + edge + 0.1, 0.01).clamp(0., 1.);
+			let fill = &mut levels.get_mut(&high.0).unwrap().1;
+			crate::road_profile::append_road(fill, curve.subsegment(0. ..t), [r, r + (s - r) * t]);
+		}
+	}
+	let paint = |contour: BezPath, color| {
+		let (mut result, mut outlines) = (Vector::default(), List::new());
+		result.append_bezpaths(&mut outlines, std::iter::once(contour));
+		let mut attrs = attributes.clone();
+		attrs.set_paths(outlines);
+		attrs.insert(ATTR_APPEARANCE, Appearance::new_single(Coverage::new_fill(), Graphic::Color(color)));
+		Item::from_parts(result, attrs)
+	};
+	let mut inserts = Vec::new();
+	let unpack = |packed: u32| {
+		let [r, g, b, a] = packed.to_be_bytes();
+		Item::new_from_element(Color::from(core_types::color::SRGBA8::new(r, g, b, a)))
+	};
+	for cross in &profile.crossings {
+		let Some((outline, fill)) = levels.get_mut(&cross.level) else { continue };
+		let Some(cut_edge) = crate::road_profile::clip(outline, &cross.mask, false) else { continue };
+		let Some(cut_fill) = crate::road_profile::clip(fill, &cross.mask, false) else { continue };
+		*outline = cut_edge;
+		*fill = cut_fill;
+		inserts.push((cross.order, paint(cross.mask.clone(), unpack(cross.border))));
+		inserts.push((cross.order, paint(cross.fill.clone(), unpack(cross.surface))));
+	}
+	inserts.sort_by_key(|(order, _)| *order);
+
+	levels
+		.into_values()
+		.flat_map(|(outline, fill)| {
+			let outline = (edge > 0.).then(|| paint(outline, border.clone()));
+			outline.into_iter().chain(std::iter::once(paint(fill, surface.clone())))
+		})
+		.chain(inserts.into_iter().map(|(_, item)| item))
+		.collect()
+}

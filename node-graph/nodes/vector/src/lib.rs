@@ -1,6 +1,7 @@
 pub mod generator_nodes;
 mod grid_topology;
 pub mod merge_qr_squares;
+pub mod road_profile;
 mod turtle;
 pub mod vector_modification_nodes;
 mod vector_nodes;

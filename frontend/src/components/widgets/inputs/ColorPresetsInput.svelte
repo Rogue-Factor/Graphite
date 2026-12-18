@@ -31,12 +31,25 @@
 		preset: SRGBA8 | "None";
 		eyedropperColorCode: string;
 		setSampleMode: SampleMode;
+		previewCanvas: {position:[number,number]};
 		sampleCanvas: { position: [number, number] };
 	}>();
 
 	type SampleMode = "Composite" | "Top" | "Opaque";
 	export let sampleMode: SampleMode = "Composite";
 	export let disabled = false;
+ export let samplePreview = "";
+ export let sampleStatus = "";
+ let pending = false;
+ let cursor: HTMLDivElement | undefined;
+ function preview(status:string,color:string) {
+  if (!cursor) return;
+  if(status.startsWith("picked-") && pending){endSample();return;}
+  if(status.startsWith("miss-"))pending=false;
+  cursor.textContent = color ? `■  ${color.slice(0,7)}  ${Math.round(parseInt(color.slice(7),16)*100/255)}% · ${sampleMode}` : "No solid fill here";
+  cursor.style.borderLeft = `16px solid ${color || "transparent"}`;
+ }
+ $: preview(sampleStatus,samplePreview);
 	export let showNoneOption = false;
 
 	function pickPreset(preset: PresetColor | "None") {
@@ -50,7 +63,7 @@
 
 	function endSample() {
 		if (!capture) return;
-		capture.abort();
+		capture.abort(); cursor?.remove();cursor=undefined;pending=false;
 		capture = undefined;
 		document.body.classList.remove("sampling-canvas");
 	}
@@ -69,7 +82,21 @@
 		}
 		window.addEventListener("blur", endSample, { signal: capture.signal });
 		// FloatingMenu normally closes on pointer movement away from the popover.
-		window.addEventListener("pointermove", consume, options);
+		cursor=document.createElement("div");
+ cursor.style.cssText="pointer-events:none;position:fixed;z-index:2147483647;background:#233140;color:white;padding:6px 10px;border-radius:4px;font:13px sans-serif";
+ document.body.append(cursor);
+ let last = 0;
+ window.addEventListener("pointermove", (event)=>{
+  consume(event);
+  if(!cursor||pending)return;
+  cursor.style.left=Math.min(innerWidth-240,event.clientX+16)+"px";
+  cursor.style.top=Math.max(0,event.clientY-36)+"px";
+  const rect=viewport.getBoundingClientRect();
+  const x=event.clientX-rect.left,y=event.clientY-rect.top;
+  if(x<0||y<0||x>=rect.width||y>=rect.height||performance.now()-last<48)return;
+  last=performance.now();
+  dispatch("previewCanvas",{position:[x,y]});
+ }, options);
 		window.addEventListener("wheel", consume, { ...options, passive: false });
 		window.addEventListener("pointercancel", endSample, options);
 		window.addEventListener("contextmenu", consume, options);
@@ -86,11 +113,10 @@
 			"pointerup",
 			(event) => {
 				consume(event);
-				endSample();
 				const { left, top: yOrigin, width, height } = viewport.getBoundingClientRect();
 				const x = event.clientX - left;
 				const y = event.clientY - yOrigin;
-				if (event.button === 0 && x >= 0 && y >= 0 && x < width && y < height) dispatch("sampleCanvas", { position: [x, y] });
+				if (event.button === 0 && x >= 0 && y >= 0 && x < width && y < height) { pending=true;dispatch("sampleCanvas", { position: [x, y] }); } else endSample();
 			},
 			options,
 		);

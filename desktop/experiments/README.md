@@ -29,3 +29,19 @@ These are instrumented release builds on Arch Linux with KDE Plasma, XWayland, a
 | [Freehand with fitting and paced previews](benchmarks/graphite-smooth.csv) | Three runs processed all 12,000 moves and committed 311 anchors. Release dispatch fell from 36.8–40.7 ms to 11.1–12.2 ms. The worst gap was 5.48 ms. |
 
 Application submissions can exceed the display refresh rate. These runs do not establish locked 240 Hz, physical mouse latency or compositor scanout. Release dispatch excludes subsequent rendering. Ultra Smooth was measured separately. Its filter alone took a median 0.25 ms over 101 iterations on 12,000 samples. On a separate 2,039-point drawing at one test zoom, maximum sample-to-curve distance increased from 0.95 to 2.04 viewport pixels with Ultra Smooth enabled.
+
+## Road dragging
+
+The Road tool keeps the latest left-button position for the next desktop preview and flushes pending input before release or a modifier change. It resolves the connected points once when translation starts. Freehand keeps its own sample buffer.
+
+[Road replay data](benchmarks/road-drag.csv) compares dispatching every move (raw) with pacing enabled in the same instrumented build. Both modes cache road connectivity. Each pass dragged the same road for four seconds at 400% zoom using 1,000 synthetic moves per second. The primary monitor ran at 239.98 Hz with a 3840 × 2119 XWayland window. Three raw and two paced windows were confirmed visible at startup. Later hidden runs were excluded. The editor tests ran concurrently.
+
+| Measurement | Every move | Paced |
+| --- | ---: | ---: |
+| Moves dispatched in four seconds | 4,000–4,001 | 967–968 |
+| Longest gap between application updates | 20.26–43.33 ms | 8.28–9.87 ms |
+| 99th percentile gap between viewport textures | 5.26–17.31 ms | 6.79–7.05 ms |
+
+The longest raw gap included 38.29 ms between the end of a move dispatch and receipt of a viewport texture, followed by a burst of queued events. These measurements show lower worst-case stalls in this sample. The 99th percentile viewport gap was higher in both paced trials than in the two fastest raw trials. The logs do not identify the source of every pause or measure physical presentation.
+
+In the CSV, move_dispatch and render measure call duration. dispatch_gap, viewport_gap and update_gap measure intervals between pointer dispatches, viewport texture messages and runtime update requests after rendering. The last column counts samples above one 240 Hz refresh interval. It cannot be used to count dropped frames.

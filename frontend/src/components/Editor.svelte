@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, onDestroy, setContext } from "svelte";
+	import QuickProperties from "./panels/QuickProperties.svelte";
 	import MainWindow from "/src/components/window/MainWindow.svelte";
 	import { createClipboardManager, destroyClipboardManager } from "/src/managers/clipboard";
 	import { createHyperlinkManager, destroyHyperlinkManager } from "/src/managers/hyperlink";
@@ -83,6 +84,7 @@
 </script>
 
 <MainWindow />
+<QuickProperties floating />
 
 <style lang="scss">
 	:root {

@@ -1,5 +1,5 @@
-use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::preferences::SelectionMode;
+use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::prelude::*;
 use graph_ui::wire::WireStyle;
 
@@ -34,7 +34,12 @@ pub enum PreferencesMessage {
 	DisableUIAcceleration {
 		disable_ui_acceleration: bool,
 	},
-	SetSampleMode { mode: SampleMode },
+	FullQualityPreview {
+		enabled: bool,
+	},
+	SetSampleMode {
+		mode: SampleMode,
+	},
 	SaveWithHistory {
 		enabled: bool,
 	},

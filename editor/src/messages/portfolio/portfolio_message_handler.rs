@@ -1121,6 +1121,8 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 						if top || opaque {
 							if let Some(color) = sample_top_paint(document, position, opaque) {
 								responses.add(ColorPickerMessage::CanvasSampled { request, color });
+							} else {
+								responses.add(ColorPickerMessage::SampleMiss { request });
 							}
 							return;
 						}

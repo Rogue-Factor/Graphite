@@ -8082,6 +8082,7 @@ dependencies = [
  "graphene-hash",
  "graphic-types",
  "kurbo",
+ "linesweeper",
  "log",
  "node-macro",
  "qrcodegen",

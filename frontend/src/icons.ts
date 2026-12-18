@@ -1012,6 +1012,8 @@ import VectorPathTool from "/../branding/assets/24x24-tools/vector-path-tool.svg
 import VectorPenTool from "/../branding/assets/24x24-tools/vector-pen-tool.svg";
 import VectorPolygonTool from "/../branding/assets/24x24-tools/vector-polygon-tool.svg";
 import VectorRectangleTool from "/../branding/assets/24x24-tools/vector-rectangle-tool.svg";
+import VectorRoadTool from "./icons/vector-road-tool.svg?raw";
+import VectorDistanceTool from "./icons/vector-distance-tool.svg?raw";
 import VectorSplineTool from "/../branding/assets/24x24-tools/vector-spline-tool.svg";
 import VectorTextTool from "/../branding/assets/24x24-tools/vector-text-tool.svg";
 
@@ -1035,6 +1037,8 @@ const ICON_24X24_TOOLS = {
 	VectorPenTool: { svg: VectorPenTool, size: 24 },
 	VectorPolygonTool: { svg: VectorPolygonTool, size: 24 },
 	VectorRectangleTool: { svg: VectorRectangleTool, size: 24 },
+	VectorRoadTool: { svg: VectorRoadTool, size: 24 },
+	VectorDistanceTool: { svg: VectorDistanceTool, size: 24 },
 	VectorSplineTool: { svg: VectorSplineTool, size: 24 },
 	VectorTextTool: { svg: VectorTextTool, size: 24 },
 } as const;

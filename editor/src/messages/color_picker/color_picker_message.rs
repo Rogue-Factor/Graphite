@@ -1,5 +1,5 @@
-use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::layout::utility_types::widgets::input_widgets::{SliderInputUpdate, VisualColorPickersInputUpdate};
+use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::prelude::*;
 use graphene_std::vector::style::{FillChoice, GradientHueDirection, GradientInterpolation, GradientSpace, GradientSpread};
 
@@ -23,45 +23,90 @@ pub enum HsvChannel {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ColorPickerMessage {
 	/// Initialize the picker state from an external color/gradient and announce its options. Called by the frontend when a `<ColorPicker />` opens.
-	Open { initial_value: FillChoice, allow_none: bool, disabled: bool },
+	Open {
+		initial_value: FillChoice,
+		allow_none: bool,
+		disabled: bool,
+	},
 	/// Clear the picker state. Called by the frontend when the popover closes.
 	Close,
 	/// Sample the canvas in logical viewport pixels, optionally reading the top object's source paint.
-	SampleCanvas { position: [f64; 2] },
-	SetSampleMode { mode: SampleMode },
-	CanvasSampled { request: u64, color: graphene_std::Color },
+	PreviewCanvas {
+		position: [f64; 2],
+	},
+	SampleMiss {
+		request: u64,
+	},
+	SampleCanvas {
+		position: [f64; 2],
+	},
+	SetSampleMode {
+		mode: SampleMode,
+	},
+	CanvasSampled {
+		request: u64,
+		color: graphene_std::Color,
+	},
 
 	/// Visual sat/val/hue/alpha drag updates from `VisualColorPickersInput`.
-	VisualUpdate { update: VisualColorPickersInputUpdate },
+	VisualUpdate {
+		update: VisualColorPickersInputUpdate,
+	},
 	/// Numeric RGB channel update.
-	SetChannelRgb { channel: RgbChannel, value: Option<f64> },
+	SetChannelRgb {
+		channel: RgbChannel,
+		value: Option<f64>,
+	},
 	/// Numeric HSV channel update.
-	SetChannelHsv { channel: HsvChannel, value: Option<f64> },
+	SetChannelHsv {
+		channel: HsvChannel,
+		value: Option<f64>,
+	},
 	/// Alpha percentage update from the alpha slider numeric input.
-	SetAlphaPercent { value: Option<f64> },
+	SetAlphaPercent {
+		value: Option<f64>,
+	},
 	/// CSS / hex color string from the hex `TextInput`.
-	SetHexCode { code: String },
+	SetHexCode {
+		code: String,
+	},
 
 	/// Pick a preset (specific solid color or "None").
-	PickPreset { preset: FillChoice },
+	PickPreset {
+		preset: FillChoice,
+	},
 	/// Color picked via the browser-native eyedropper. The string is the eyedropper's returned hex code.
-	EyedropperColorCode { code: String },
+	EyedropperColorCode {
+		code: String,
+	},
 
 	/// Swap the current "new" color with the captured "old" color.
 	SwapNewWithOld,
 
 	/// `SliderInput` change: marker move/insert/delete, midpoint move/reset, or active marker selection changed.
-	GradientUpdate { update: SliderInputUpdate },
+	GradientUpdate {
+		update: SliderInputUpdate,
+	},
 	/// Gradient spread choice from the gradient "Ends" selection.
-	SetGradientSpread { gradient_spread: GradientSpread },
+	SetGradientSpread {
+		gradient_spread: GradientSpread,
+	},
 	/// Gradient cyclic choice: whether the stops wrap as a cycle, from the "Cyclic" checkbox.
-	SetGradientCyclic { gradient_cyclic: bool },
+	SetGradientCyclic {
+		gradient_cyclic: bool,
+	},
 	/// Gradient space choice: the color space the stops interpolate in, from the "Space" dropdown.
-	SetGradientSpace { gradient_space: GradientSpace },
+	SetGradientSpace {
+		gradient_space: GradientSpace,
+	},
 	/// Gradient hue direction choice: which way around the hue wheel the stops interpolate in a polar space, from the "Arc" dropdown.
-	SetGradientHueDirection { gradient_hue_direction: GradientHueDirection },
+	SetGradientHueDirection {
+		gradient_hue_direction: GradientHueDirection,
+	},
 	/// Gradient interpolation choice: the path the stops interpolate along, from the "Intrp." dropdown.
-	SetGradientInterpolation { gradient_interpolation: GradientInterpolation },
+	SetGradientInterpolation {
+		gradient_interpolation: GradientInterpolation,
+	},
 
 	/// Tell the frontend to start an undo transaction (forwarded as a `FrontendMessage` it bridges out to the picker's parent).
 	StartTransaction,

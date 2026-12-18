@@ -10,6 +10,8 @@ pub mod pen_tool;
 pub mod select_tool;
 pub mod shape_tool;
 pub mod spline_tool;
+pub mod distance_tool;
+pub mod road_tool;
 pub mod text_tool;
 
 pub mod tool_prelude {

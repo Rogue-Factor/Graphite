@@ -1,7 +1,7 @@
 use crate::consts::{UI_SCALE_DEFAULT, VIEWPORT_ZOOM_WHEEL_RATE};
-use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::input_mapper::key_mapping::MappingVariant;
 use crate::messages::preferences::SelectionMode;
+use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::prelude::*;
 use crate::messages::tool::utility_types::ToolType;
 use graph_ui::wire::WireStyle;
@@ -22,6 +22,7 @@ pub struct PreferencesMessageHandler {
 	pub viewport_zoom_wheel_rate: f64,
 	pub ui_scale: f64,
 	pub disable_ui_acceleration: bool,
+	pub full_quality_preview: bool,
 	pub sample_mode: SampleMode,
 	pub save_with_history: bool,
 	/// This person's id across documents. A decimal string, since the browser's JSON loses 64-bit precision.
@@ -57,6 +58,7 @@ impl Default for PreferencesMessageHandler {
 			viewport_zoom_wheel_rate: VIEWPORT_ZOOM_WHEEL_RATE,
 			ui_scale: UI_SCALE_DEFAULT,
 			disable_ui_acceleration: true, // TODO: Set this back to false once we have ui acceleration working more reliably
+			full_quality_preview: false,
 			sample_mode: SampleMode::default(),
 			save_with_history: false,
 			user_id: crate::application::generate_uuid(),
@@ -141,6 +143,7 @@ impl MessageHandler<PreferencesMessage, PreferencesMessageContext<'_>> for Prefe
 			PreferencesMessage::DisableUIAcceleration { disable_ui_acceleration } => {
 				self.disable_ui_acceleration = disable_ui_acceleration;
 			}
+			PreferencesMessage::FullQualityPreview { enabled } => self.full_quality_preview = enabled,
 			PreferencesMessage::SetSampleMode { mode } => {
 				self.sample_mode = mode;
 			}

@@ -1,7 +1,7 @@
-use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::color_picker::color_picker_message::{HsvChannel, RgbChannel};
 use crate::messages::layout::utility_types::widget_prelude::*;
 use crate::messages::layout::utility_types::widgets::input_widgets::{ColorPresetsInputUpdate, SliderInputUpdate, SliderMarker, VisualColorPickersInputUpdate};
+use crate::messages::preferences::utility_types::SampleMode;
 use crate::messages::prelude::*;
 use graphene_std::Color;
 use graphene_std::color::SRGBA8;
@@ -40,6 +40,9 @@ pub struct ColorPickerMessageHandler {
 
 	sample_mode: SampleMode,
 	sample_request: u64,
+	preview_only: bool,
+	sample_preview: String,
+	sample_status: String,
 	allow_none: bool,
 	disabled: bool,
 }
@@ -67,6 +70,9 @@ impl Default for ColorPickerMessageHandler {
 			active_marker_is_midpoint: false,
 			sample_mode: SampleMode::default(),
 			sample_request: 0,
+			preview_only: false,
+			sample_preview: String::new(),
+			sample_status: String::new(),
 			allow_none: true,
 			disabled: false,
 		}
@@ -83,7 +89,7 @@ impl MessageHandler<ColorPickerMessage, ColorPickerMessageContext> for ColorPick
 	fn process_message(&mut self, message: ColorPickerMessage, responses: &mut VecDeque<Message>, context: ColorPickerMessageContext) {
 		self.sample_mode = context.sample_mode;
 		// Any subsequent edit, close or reopen invalidates an outstanding GPU readback.
-		if !matches!(message, ColorPickerMessage::CanvasSampled { .. }) {
+		if !matches!(message, ColorPickerMessage::CanvasSampled { .. } | ColorPickerMessage::SampleMiss { .. }) {
 			self.sample_request = self.sample_request.wrapping_add(1);
 		}
 		match message {
@@ -94,7 +100,15 @@ impl MessageHandler<ColorPickerMessage, ColorPickerMessageContext> for ColorPick
 					self.send_layouts(responses);
 				}
 			}
-			ColorPickerMessage::SampleCanvas { position } => {
+			ColorPickerMessage::SampleMiss { request } => {
+				if self.sample_request == request {
+					self.sample_preview.clear();
+					self.sample_status = format!("miss-{request}");
+					self.send_layouts(responses);
+				}
+			}
+			ColorPickerMessage::PreviewCanvas { position } | ColorPickerMessage::SampleCanvas { position } => {
+				self.preview_only = matches!(message, ColorPickerMessage::PreviewCanvas { .. });
 				if !self.disabled {
 					responses.add(PortfolioMessage::SampleCanvas {
 						request: self.sample_request,
@@ -106,7 +120,13 @@ impl MessageHandler<ColorPickerMessage, ColorPickerMessageContext> for ColorPick
 			}
 			ColorPickerMessage::CanvasSampled { request, color } => {
 				if request == self.sample_request && !self.disabled {
-					responses.add(ColorPickerMessage::PickPreset { preset: FillChoice::Solid(color) });
+					let c = SRGBA8::from(color);
+					self.sample_preview = format!("#{:02X}{:02X}{:02X}{:02X}", c.red, c.green, c.blue, c.alpha);
+					self.sample_status = format!("{}-{request}", if self.preview_only { "preview" } else { "picked" });
+					self.send_layouts(responses);
+					if !self.preview_only {
+						responses.add(ColorPickerMessage::PickPreset { preset: FillChoice::Solid(color) });
+					}
 				}
 			}
 			ColorPickerMessage::Open { initial_value, allow_none, disabled } => {
@@ -849,6 +869,8 @@ impl ColorPickerMessageHandler {
 		// Color presets (None / Black / White / pure colors / eyedropper)
 		groups.push(LayoutGroup::row(vec![
 			ColorPresetsInput::default()
+				.sample_preview(self.sample_preview.clone())
+				.sample_status(self.sample_status.clone())
 				.sample_mode(self.sample_mode)
 				.disabled(self.disabled)
 				.show_none_option(self.allow_none && self.gradient.is_none())
@@ -858,6 +880,7 @@ impl ColorPickerMessageHandler {
 					}
 					.into(),
 					ColorPresetsInputUpdate::SetSampleMode(mode) => ColorPickerMessage::SetSampleMode { mode: *mode }.into(),
+					ColorPresetsInputUpdate::PreviewCanvas { position } => ColorPickerMessage::PreviewCanvas { position: *position }.into(),
 					ColorPresetsInputUpdate::SampleCanvas { position } => ColorPickerMessage::SampleCanvas { position: *position }.into(),
 					ColorPresetsInputUpdate::EyedropperColorCode(code) => ColorPickerMessage::EyedropperColorCode { code: code.clone() }.into(),
 				})
@@ -946,13 +969,7 @@ mod picker_sampling {
 	fn late_sample_cannot_recolor_another_picker() {
 		let mut picker = ColorPickerMessageHandler::default();
 		let mut messages = VecDeque::new();
-		picker.process_message(
-			ColorPickerMessage::SampleCanvas {
-				position: [2., 3.],
-			},
-			&mut messages,
-			Default::default(),
-		);
+		picker.process_message(ColorPickerMessage::SampleCanvas { position: [2., 3.] }, &mut messages, Default::default());
 		let request = picker.sample_request;
 		picker.process_message(ColorPickerMessage::Close, &mut messages, Default::default());
 		picker.process_message(

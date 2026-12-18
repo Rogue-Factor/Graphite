@@ -134,6 +134,9 @@ pub struct DocumentMessageHandler {
 	pub commit_hash: String,
 	/// The current pan, tilt, and zoom state of the viewport's view of the document canvas.
 	pub document_ptz: PTZ,
+	/// Physical meters per document pixel and preferred measurement unit.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub map_scale: Option<(f64, String)>,
 	/// The current mode that the user has set for rendering the document within the viewport.
 	/// This is usually "Normal" but can be set to "Outline" or "Pixels" to see the canvas differently.
 	pub render_mode: RenderMode,
@@ -236,6 +239,7 @@ impl Default for DocumentMessageHandler {
 			layers_panel_expanded_chains: Vec::new(),
 			commit_hash: GRAPHITE_GIT_COMMIT_HASH.to_string(),
 			document_ptz: PTZ::default(),
+			map_scale: None,
 			render_mode: RenderMode::default(),
 			overlays_visibility_settings: OverlaysVisibilitySettings::default(),
 			rulers_visible: true,
@@ -3239,7 +3243,12 @@ impl DocumentMessageHandler {
 	}
 
 	pub fn current_hash(&self) -> u64 {
-		self.network_interface.document_network().current_hash()
+		let hash = self.network_interface.document_network().current_hash();
+		let Some((scale, unit)) = &self.map_scale else { return hash };
+		use std::hash::{Hash, Hasher};
+		let mut state = std::collections::hash_map::DefaultHasher::new();
+		(hash, scale.to_bits(), unit).hash(&mut state);
+		state.finish()
 	}
 
 	pub fn is_auto_saved(&self) -> bool {

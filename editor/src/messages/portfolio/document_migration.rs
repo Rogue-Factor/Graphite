@@ -2421,6 +2421,18 @@ fn migrate_node(node_id: &NodeId, node: &DocumentNode, network_path: &[NodeId], 
 
 	let mut inputs_count = node.inputs.len();
 
+	// Earlier roads use their original uniform width until a width profile is added.
+	if reference == DefinitionIdentifier::ProtoNode(graphene_std::vector_nodes::road::IDENTIFIER) && inputs_count == 5 {
+		let definition = resolve_document_node_type(&reference)?;
+		let mut template = definition.default_node_template();
+		document.network_interface.replace_implementation(node_id, network_path, &mut template);
+		let old_inputs = document.network_interface.replace_inputs(node_id, network_path, &mut template)?;
+		for (index, input) in old_inputs.into_iter().enumerate() {
+			document.network_interface.set_input(&InputConnector::node_at_index(*node_id, index), input, network_path);
+		}
+		inputs_count = 6;
+	}
+
 	// The expression nodes gained an output-type input, a type witness the Inspector edits. A node from before it takes the definition's
 	// default choice, Number, which is the output type every such node had. Math f(…) nodes get it as `migrate_math_f` splits them.
 	if reference == DefinitionIdentifier::ProtoNode(graphene_std::math_nodes::math_function::IDENTIFIER) && inputs_count == 2 {

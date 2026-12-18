@@ -120,7 +120,14 @@
 	$: watchRemeasureWidth(reactiveEntries, drawIcon, self, measuresNaturalWidth, search);
 	$: watchFilteredEntries(filteredEntries, open);
 	$: watchActiveEntry(activeEntry, entriesHash);
-	$: watchPreviewedEntry(holdsValue && open ? (pointerLed && hovered) || highlighted : undefined);
+	$: if (open && layoutTarget === "ContextMenu" && widgetId !== undefined && parentsValuePath.at(-1) === "Pick underneath") {
+  const candidate = (pointerLed && hovered) || highlighted;
+  if (candidate && candidate.value.startsWith("pick-") && candidate.value !== lastPreviewedValue) {
+   lastPreviewedValue = candidate.value;
+   editor.widgetValueUpdate(layoutTarget, widgetId, [...parentsValuePath,candidate.value,null],false);
+  }
+ }
+ $: watchPreviewedEntry(holdsValue && open ? (pointerLed && hovered) || highlighted : undefined);
 	$: requestSearch(search, open, entriesHash);
 	$: receiveSearchResults($menuSearch);
 

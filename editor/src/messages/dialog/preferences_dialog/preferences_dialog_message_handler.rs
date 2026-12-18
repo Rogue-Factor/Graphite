@@ -120,6 +120,15 @@ impl PreferencesDialogMessageHandler {
 			];
 
 			rows.extend_from_slice(&[header, zoom_rate_label, zoom_rate, zoom_with_scroll]);
+			rows.push(vec![
+				Separator::new(SeparatorStyle::Unrelated).widget_instance(),
+				Separator::new(SeparatorStyle::Unrelated).widget_instance(),
+				CheckboxInput::new(preferences.full_quality_preview)
+					.tooltip_description("Keep all road editing overlays visible during slow drags. Off prioritizes responsiveness.")
+					.on_update(|c: &CheckboxInput| PreferencesMessage::FullQualityPreview { enabled: c.checked }.into())
+					.widget_instance(),
+				TextLabel::new("Full quality road previews").widget_instance(),
+			]);
 		}
 
 		// =======
